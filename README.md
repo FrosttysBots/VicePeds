@@ -267,3 +267,5 @@ characters you import belong to whoever made them.
 
 <sub>The menu pictures here are drawn by the mod's own menu code outside the game, so the box that shows a live character in the game
 is empty in them.</sub>
+
+portwatch-verify-a4shqs00ndzd
