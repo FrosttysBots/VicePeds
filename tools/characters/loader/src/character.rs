@@ -1,0 +1,96 @@
+//! A .character file: one new person for the game, made by the importer (tools/characters/make.py).
+//!   "GTA6CHAR", u32 format, u32 length of the JSON, the JSON, then from the next multiple of 16 its parts:
+//!   model (.rpf with the three model files), body (.rpf with the skeleton), outfit (.rpf with the .zkit), colour and
+//!   normal (images, see store.rs). The JSON gives each part's place, length and SHA-256.
+//! Every name in the game's files comes from the id, so two files with one id can't both be loaded.
+use crate::store::Image;
+use anyhow::{bail, ensure, Context, Result};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use std::sync::Arc;
+use vicerpf_core::exe::Exe;
+use vicerpf_core::hash::{joaat, name64};
+use vicerpf_core::rpf::{Archive, Source};
+
+pub const FORMAT: u32 = 1;
+const LARGEST: u64 = 512 << 20;
+
+pub struct Character {
+    pub file: String,
+    pub name: String,
+    pub id: String,
+    pub height: f64,
+    pub mean: [u8; 3],
+    pub model: Vec<u8>,
+    pub body: Vec<u8>,
+    pub outfit: Vec<u8>,
+    pub colour: Image,
+    pub normal: Image,
+}
+impl Character {
+    pub fn ped(&self) -> String { format!("csw_{}_10", self.id) }
+    pub fn piece(&self) -> String { format!("csw_{}_piece", self.id) }
+    pub fn colour_name(&self) -> String { format!("csw_{}_colour", self.id) }
+    pub fn normal_name(&self) -> String { format!("csw_{}_normal", self.id) }
+    pub fn body_name(&self) -> String { body_name(&self.id) }
+    pub fn outfit_id(&self) -> u32 { joaat(&format!("{}_56E21FF9", self.ped())) }
+}
+/// The skeleton file holds its own name as text, so it has to be as long as the game's: 21 characters.
+pub fn body_name(id: &str) -> String {
+    let start: String = format!("csw_{id}________").chars().take(12).collect();
+    format!("{start}_{:08x}", joaat(id))
+}
+
+pub struct Memory(pub Vec<u8>);
+impl Source for Memory {
+    fn read_at(&self, off: u64, len: usize) -> Result<Vec<u8>> {
+        let off = usize::try_from(off)?;
+        Ok(self.0.get(off..off.checked_add(len).context("past the end")?).context("past the end")?.to_vec())
+    }
+}
+
+/// A part that is an archive: it opens, every entry decodes, and it holds exactly WANT [(name, extension)].
+fn archive(exe: &Exe, bytes: &[u8], want: &[(String, &str)]) -> Result<()> {
+    let a = Archive::open_source(exe, Arc::new(Memory(bytes.to_vec())), Path::new(""), 0, bytes.len() as u64, "part".into())?;
+    ensure!(a.entries.len() == want.len(), "it holds {} files, not {}", a.entries.len(), want.len());
+    for (name, ext) in want {
+        let e = a.entries.iter().find(|e| e.name == name64(name) && e.ty.and_then(|t| exe.ext(t)) == Some(*ext)).with_context(|| format!("{name}.{ext} is missing"))?;
+        a.read(exe, e)?;
+    }
+    Ok(())
+}
+
+pub fn read(exe: &Exe, path: &Path) -> Result<Character> {
+    let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    ensure!(std::fs::metadata(path)?.len() <= LARGEST, "it is too large to be a character");
+    let b = std::fs::read(path)?;
+    let u = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
+    ensure!(b.starts_with(b"GTA6CHAR"), "it isn't a character file");
+    let format = u(8).context("it is cut short")?;
+    if format != FORMAT { bail!("it was made for another version (format {format}): save it again with the importer") }
+    let n = u(12).context("it is cut short")? as usize;
+    let json: serde_json::Value = serde_json::from_slice(b.get(16..16usize.saturating_add(n)).context("it is cut short")?).context("its description isn't readable")?;
+    let start = (16 + n).next_multiple_of(16);
+    let id = json["id"].as_str().context("it has no id")?.to_string();
+    ensure!((1..=32).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'), "its id isn't valid");
+    let name: String = json["name"].as_str().unwrap_or(&id).chars().filter(|c| !c.is_control()).take(60).collect();
+    let part = |what: &str| -> Result<Vec<u8>> {
+        let p = &json["parts"][what];
+        let (at, len) = (p[0].as_u64().with_context(|| format!("it has no {what}"))?, p[1].as_u64().with_context(|| format!("it has no {what}"))?);
+        let at = start.checked_add(usize::try_from(at)?).context("it is damaged")?;
+        let d = b.get(at..at.checked_add(usize::try_from(len)?).context("it is damaged")?).context("it is cut short")?;
+        let sum: String = Sha256::digest(d).iter().map(|x| format!("{x:02x}")).collect();
+        ensure!(p[2].as_str() == Some(&sum), "it is damaged (its {what})");
+        Ok(d.to_vec())
+    };
+    let mut mean = [0u8; 3];
+    for (i, m) in mean.iter_mut().enumerate() { *m = json["mean"][i].as_u64().unwrap_or(128).min(255) as u8 }
+    let height = json["height"].as_f64().filter(|h| (0.05..=100.0).contains(h)).unwrap_or(0.0);
+    let c = Character { file, name, height, mean, model: part("model")?, body: part("body")?, outfit: part("outfit")?,
+        colour: Image::parse(&part("colour")?)?, normal: Image::parse(&part("normal")?)?, id };
+    let p = c.piece();
+    archive(exe, &c.model, &[(p.clone(), "zdd"), (format!("{p}+hi"), "zdd"), (format!("{p}+lo"), "zdd")]).context("its model")?;
+    archive(exe, &c.body, &[(c.body_name(), "zft")]).context("its skeleton")?;
+    archive(exe, &c.outfit, &[(c.ped(), "zkit")]).context("its outfit")?;
+    Ok(c)
+}

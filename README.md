@@ -1,0 +1,268 @@
+<p align="center"><img src="docs/images/logo.png" width="150" alt="VicePeds logo"></p>
+<h1 align="center">VicePeds</h1>
+<p align="center">Play GTA VI as anyone, including characters you bring yourself.</p>
+<p align="center">
+  <a href="https://github.com/FrosttysBots/VicePeds/releases/latest"><b>Download</b></a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#supported-files">Supported files</a> ·
+  <a href="#important-info">Important info</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+![The VicePeds menu in front of a Vice City sunset](docs/images/menu-main.jpg)
+
+VicePeds is two things that work together:
+
+| | What it does |
+| --- | --- |
+| **The mod** | A menu in the game (**F3**). Turn into any of about 1,400 of the game's own characters, or into your custom ones, with a live preview before you pick. |
+| **The importer** | A Windows app. Drop in a 3D character, check how it moves, and put it into the game as a new person or in Jason's place. No modelling skills needed. |
+
+The mod works on its own if you only want the game's own characters.
+
+> **Story mode only.** VicePeds is for offline play with your own copy of the game. It contains no game files.
+
+---
+
+## Installation
+
+### What you need
+
+| | For | |
+| --- | --- | --- |
+| Windows 10 or 11, 64-bit | both | |
+| Your own copy of GTA VI for Xbox Series, version **1.0.2.1** | both | Other versions won't work |
+| [VODKA](https://github.com/skuza-oss/vodka) | both | What runs the game on your PC. Start the game with it once before adding mods |
+| [ViceHook](https://github.com/0x000NULL/vicehook/releases) 0.9.0 or newer | the mod | Loads mods like this one |
+| [Python](https://www.python.org/downloads/) 3.10 or newer, with Pillow | the importer | Builds the game files |
+| About 7 GB of free space | the importer | Only for putting a character in Jason's place |
+| [Blender](https://www.blender.org/download/) (free) | optional | Only for `.blend` files |
+
+### 1. The mod
+
+1. **Close the game.**
+2. Install **ViceHook** by following [its own steps](https://github.com/0x000NULL/vicehook#install).
+3. Download **`VicePeds-Mod-….zip`** from the [latest release](https://github.com/FrosttysBots/VicePeds/releases/latest) and unzip it.
+4. Open VODKA's mods folder: paste this into File Explorer's address bar and press Enter.
+   ```
+   %LOCALAPPDATA%\VODKA\mods
+   ```
+5. Copy **everything inside the zip's `mods` folder** into it. If Windows says `vicerpf_mods.dll` is there already, keep yours:
+   it came with another mod and does the same job.
+
+It should look like this:
+
+```
+VODKA\mods\
+├── ViceHook.dll               from ViceHook
+├── VicePeds.asi               the menu
+├── CustomCharacters.dll       loads your characters when the game starts
+├── vicerpf_mods.dll           lets the game open changed files
+└── Custom Characters\         your .character files go here
+    └── loader\
+```
+
+6. Start the game. This shows up when you load in:
+
+<p align="center"><img src="docs/images/menu-welcome.jpg" width="520" alt="A notice in the game: VicePeds, press F3 to open the menu"></p>
+
+### 2. The importer
+
+1. Install **Python** from [python.org](https://www.python.org/downloads/). On the first page of its setup, tick
+   **Add python.exe to PATH**.
+2. Open **Command Prompt** (press Start and type `cmd`) and run:
+   ```
+   python -m pip install pillow
+   ```
+3. Download **`VicePeds-Importer-….zip`** from the [latest release](https://github.com/FrosttysBots/VicePeds/releases/latest) and unzip it
+   anywhere. Keep the whole folder together, because the `.exe` needs the files beside it.
+4. Open **VicePeds Importer.exe**. Windows may say it doesn't know the app, because it isn't signed. If you trust it, choose
+   **More info**, then **Run anyway**.
+5. Click the **cog** at the top right. **Game folder** and **VODKA folder** should both say *Found*. If one doesn't, click
+   **Choose…** and show it where.
+
+![The importer's settings, with the game and VODKA folders at the top](docs/images/importer-settings.jpg)
+
+### Updating and removing
+
+- **Update:** close the game, then copy the new files over the old ones. Your settings and characters stay.
+- **Remove a custom character:** take its file out of `Custom Characters`.
+- **Remove everything:** if you put a character in Jason's place, first use **Install… → Back to normal Jason** in the importer.
+  Take your files out of `Custom Characters` and start the game once, so the loader can clean up. Then close the game and delete
+  `VicePeds.asi`, `VicePeds.ini`, `CustomCharacters.dll` and the `VicePeds` and `Custom Characters` folders. Leave
+  `vicerpf_mods.dll` if another mod uses it.
+
+---
+
+## Usage
+
+### Make a character
+
+**1. Drop your model into the importer.** Textures beside it are found by themselves.
+
+![The importer's start screen: drop in a character](docs/images/importer-start.jpg)
+
+**2. Check the fit.** The importer matches your model's bones to the game's. When the bar at the right is full, you're good. Your
+original is on the left, the version for the game on the right.
+
+![A character fitted to the game's skeleton, next to the original](docs/images/importer-fit.jpg)
+
+**3. Watch it move.** **Test motion** bends everything once. **Game animations** plays the game's own walks, fights and dances on
+your character, read from your copy of the game.
+
+![A character running with one of the game's animations](docs/images/importer-animations.jpg)
+
+**4. Click Install…** and choose how it goes into the game.
+
+![The install window](docs/images/importer-install.jpg)
+
+| Button | What happens |
+| --- | --- |
+| **Save as new character** (recommended) | Makes a new person in `Custom Characters`. Nobody is replaced, and you can have up to 500. The game loads them the next time it starts |
+| **Install** | Replaces Jason with your character everywhere. **Back to normal Jason** undoes it. The game has to be closed |
+
+You can share `.character` files: anyone with the mod can drop one into their own `Custom Characters` folder. Only share models you
+have the right to share.
+
+### If your model has no skeleton
+
+The importer makes one. It puts dots on the joints; drag any that are off, then click **Rig it**. Tick **Stiff parts** for robots and
+armor.
+
+![Placing the joints of a model without a skeleton](docs/images/importer-rig.jpg)
+
+### If the colors are missing
+
+Click **Fix textures**. Drop the model's images on it and they go on the parts they're named after, or click a part and pick its
+image yourself. If you have the model's `.blend` file, **From .blend file** can get the colors back from there.
+
+![The Fix textures panel with an image on every part](docs/images/importer-textures.jpg)
+
+### In the game
+
+Press **F3**.
+
+| Key | Controller | Does |
+| --- | --- | --- |
+| F3 | | open or close the menu |
+| Up / Down | d-pad | move |
+| Enter | A | pick |
+| Backspace | B | back |
+| Left / Right | d-pad | turn the character in the preview |
+| Page Up / Page Down | | jump a page |
+
+- **Custom Characters** has your own. Pick one, then **Play as** to become them or **Put in front of me** to have them stand there.
+- **Leads, Story characters, Gangs, Service** and **Ambient** have everyone in the game.
+- **Surprise me** picks someone at random. **Recent** and **My list** keep the ones you like.
+- **Back to my own character** undoes it all.
+- **Movement** changes your walking speed and jump height.
+- **Settings** has the look of the menu, 13 colors, the keys, the preview, and the camera for very tall or small characters.
+
+| Fullscreen style, choosing a color | Window style |
+| --- | --- |
+| ![The color page](docs/images/menu-colors.jpg) | ![The smaller window style](docs/images/menu-window.jpg) |
+
+Every item is explained in [docs/MOD.md](docs/MOD.md), and the importer in [importer/README.md](importer/README.md).
+
+---
+
+## Supported files
+
+### 3D models
+
+| File | Textures | Skeleton | Notes |
+| --- | --- | --- | --- |
+| `.fbx` | ✅ | ✅ | Mixamo, Unreal, Character Creator and most downloads |
+| `.glb` `.gltf` | ✅ | ✅ | The safest choice: everything is in one file |
+| `.vrm` | ✅ | ✅ | VRoid and VTuber models |
+| `.blend` | ✅ | ✅ | Needs Blender on your PC. Scripts inside the file stay off |
+| `.obj` | ✅ | ❌ | Drop only the `.obj`. Its `.mtl` and images are found in the same folder |
+| `.dae` | ✅ | ✅ | Collada |
+| `.usdz` | ✅ | ✅ | |
+| `.3ds` | ✅ | ❌ | |
+| `.ply` | painted colors or one texture | ❌ | 3D scans |
+| `.stl` | ❌ | ❌ | Shape only |
+
+✅ means it's used when the file has it. Models without a skeleton go to the rigging screen.
+
+### Images
+
+`.png` `.jpg` `.jpeg` `.tga` `.tif` `.tiff` `.webp` `.bmp` `.gif`. Save `.dds` files as `.png` first.
+
+### Skeletons matched by themselves
+
+Mixamo, Unreal, Unity / VRM / VRoid, Character Creator, Daz, Blender Rigify, 3ds Max Biped, Source, MMD (Japanese names), GTA V and
+GTA VI. For anything else, pick the bones from the lists on the right, or let the importer make a new skeleton.
+
+### What it makes
+
+- **`.character`**: a finished character for `Custom Characters`.
+- **`.glb`** (from **Export…**): your model on the game's skeleton, to open in Blender or keep.
+
+---
+
+## Important info
+
+- **Save your game before you change character.** Missions expect Jason or Lucia. Changing is only tested on foot, outside missions.
+- **Story mode only.** Don't use it online.
+- **Your game files are never changed.** Everything goes into VODKA's `mods` folder and can be taken out again.
+- **Some of the game's story characters don't work.** The game refuses them or shows them with parts missing. The preview tells you
+  before you pick.
+- **After a game update**, put the character in Jason's place again. The importer tells you when that's needed. The mod itself may need
+  a new version.
+
+### What doesn't work yet
+
+| | |
+| --- | --- |
+| Faces | They don't move, and the eyes are still |
+| Lucia | She can't be replaced, and new characters use the male skeleton |
+| See-through parts | Hair and glass are solid |
+| Shiny, metal and glowing materials | Only the color and the surface detail reach the game |
+| Very tall characters | Over about 5 m they can look choppy when they move. New ones still fit through normal doors, since they keep a normal-sized body |
+| Characters that aren't shaped like a person | The importer needs two arms, two legs and a head |
+
+### Works with
+
+Tested with VODKA on game version 1.0.2.1. ViceHook also runs under larp, darner and VIctory, but VicePeds hasn't been tested there.
+Another mod that changes `packs.rpf` or `ttdb_peds_3_3.ttpf` can't be used together with a character in Jason's place. New characters
+don't have that problem.
+
+---
+
+## Troubleshooting
+
+| Problem | Try this |
+| --- | --- |
+| **F3 does nothing** | Check that `ViceHook.dll` and `VicePeds.asi` are both in VODKA's `mods` folder, then look at `ViceHook.log` there |
+| **My character isn't in the menu** | Restart the game: new ones load when it starts. **Custom Characters** in the menu says why a file was left out, and so does `Custom Characters\loader\log.txt` |
+| **"Installing needs Python 3.10 or newer"** | Install Python with **Add python.exe to PATH** ticked, then open the importer again |
+| **"Python needs its picture library, Pillow"** | Run `python -m pip install pillow` in Command Prompt |
+| **The importer can't find the game or VODKA** | Click the cog, then **Choose…** beside the folder |
+| **My model is white** | It has no colors in the file. Use **Fix textures** |
+| **Arms or legs bend wrong** | Check the bone list at the right, or click **Make a new rig** |
+| **Something else** | [Open an issue](https://github.com/FrosttysBots/VicePeds/issues). Say what you did, and add `ViceHook.log` or `%LOCALAPPDATA%\VicePeds\installer\last_error.txt`. They can have your Windows user name in them, so check first |
+
+---
+
+## For developers
+
+[docs/BUILDING.md](docs/BUILDING.md) has how to build it all with one command, and what is in each folder.
+
+## Credits
+
+- **[ViceHook and vicerpf](https://github.com/0x000NULL)** by Ethan Aldrich. The mod runs on the first, and the importer packs
+  files with a changed copy of the second.
+- **[VODKA](https://github.com/skuza-oss/vodka)** by skuza-oss.
+- [three.js](https://threejs.org), [Electron](https://www.electronjs.org), MinHook, bcpack-rs, forge9, ViceViewerVI and ScriptHook VI's
+  NativeDB. All licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- Inspired by the Addon Peds mods for GTA V.
+
+VicePeds' own code is under the [MIT licence](LICENSE).
+
+Not made by, connected to or endorsed by Rockstar Games or Take-Two Interactive. GTA VI and Grand Theft Auto are their trademarks. The
+characters you import belong to whoever made them.
+
+<sub>The menu pictures here are drawn by the mod's own menu code outside the game, so the box that shows a live character in the game
+is empty in them.</sub>

@@ -1,0 +1,33 @@
+// What menutest.cpp asks of the pretend game.
+#pragma once
+#include <windows.h>
+#include <cstdint>
+#include "types.h"
+#ifdef VICEHOOK_BUILDING
+#define FAKE __declspec(dllexport)
+#else
+#define FAKE __declspec(dllimport)
+#endif
+namespace fake {
+constexpr uint64_t refused = 0xBAD;  // a model this game won't make
+struct State {
+    uint64_t model;       // the player's
+    bool visible, frozen;
+    int bodies;           // in the whole world, the player's included
+    bool camera;          // the plugin's camera is on
+    float cameraOff;      // and how far from him
+    float moveRate;
+    Vector3 at;
+};
+FAKE void start(uint64_t playerModel);
+FAKE void frames(int n);
+FAKE int run(int n);  // N frames of running, the plugin acting on 3 of 5; how many pace lines it logged
+FAKE void press(DWORD key);
+FAKE void screen(bool loading, bool faded);  // a loading screen, a black screen
+FAKE State now();
+FAKE bool find(uint64_t model, Vector3* at, Vector3* camera, Vector3* towards);  // someone of this model beside the player
+FAKE bool shows(const char* text);  // in the last frame
+FAKE bool said(const char* text);   // in a notification since the last question
+FAKE void dump(const wchar_t* path);  // the last frame's drawing, for tests/overlaypaint.cpp
+FAKE void print();
+}  // namespace fake

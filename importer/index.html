@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self' file: csfile: blob: data:; script-src 'self' file:; style-src 'self' 'unsafe-inline'; img-src 'self' file: csfile: blob: data:; connect-src 'self' file: csfile: blob: data:; worker-src blob:">
+<title>VicePeds Importer</title>
+<link rel="icon" href="art/icon.ico">
+<style>
+  /* Vice City at dusk, kept quiet: flat plum panels, flamingo pink for what you do, aqua for what is on, peach for warnings.
+     The scenery (art/, drawn by tools/make-art.mjs) is the only decoration. */
+  :root {
+    color-scheme: dark;
+    --bg: #17121f; --panel: #1b1525; --raise: #251d31; --hover: #2e2440; --line: rgba(255, 236, 226, .09);
+    --text: #f7efe9; --soft: #d3c6d3; --dim: #a394ab;
+    --pink: #ff7aa2; --aqua: #7fd8d0; --peach: #ffbf8f; --red: #ff8f8f; --ink: #2a1020;
+    --head: Bahnschrift, "Segoe UI Semibold", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.5 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  ::selection { background: rgba(255, 122, 162, .35); }
+  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #43364f; border-radius: 6px; border: 3px solid var(--panel); } ::-webkit-scrollbar-thumb:hover { background: #5b4a69; }
+  input[type=checkbox], input[type=range] { accent-color: var(--pink); }
+  button, select, input { font: inherit; color: var(--text); background: var(--raise); border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; transition: background .15s, color .15s, border-color .15s; }
+  input:not([type=checkbox]):not([type=range]) { border-color: var(--line); }
+  select option { background: var(--raise); color: var(--text); }
+  button, select { cursor: pointer; }
+  button:hover:not(:disabled), select:hover:not(:disabled) { background: var(--hover); }
+  :focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+  button:disabled { color: #75687f; cursor: default; }
+  button.primary { background: var(--pink); color: var(--ink); font-weight: 600; padding: 6px 18px; }
+  button.primary:hover:not(:disabled) { background: #ff94b4; }
+  button.primary:disabled { background: #4a3344; color: #9c8795; }
+  kbd { font: 11px/1 Consolas, monospace; padding: 2px 6px; border-radius: 4px; background: var(--hover); color: var(--text); }
+
+  .app { display: grid; grid-template-rows: 56px 1fr 32px; grid-template-columns: 280px 1fr 345px; height: 100vh; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { display: flex; align-items: center; gap: 10px; font: 600 17px/1 var(--head); letter-spacing: .01em; margin: 0 10px 0 0; white-space: nowrap; }
+  header h1 img { width: 38px; height: 38px; display: block; }
+  header label { color: var(--dim); display: flex; align-items: center; gap: 8px; }
+  header .grow { flex: 1; }
+  header button, header label { white-space: nowrap; }
+  header select { min-width: 0; }
+  @media (max-width: 1400px) { .steps { display: none !important; } }
+  @media (max-width: 1250px) { .app { grid-template-columns: 230px 1fr 330px; } }
+  #heightValue { width: 72px; }
+  .steps { display: flex; gap: 18px; align-items: center; margin-right: 10px; align-self: stretch; }
+  .steps span { display: flex; align-items: center; height: 100%; color: #8d7e98; white-space: nowrap; border-block: 2px solid transparent; }
+  .steps span.done { color: var(--soft); }
+  .steps span.now { color: var(--text); font-weight: 600; border-bottom-color: var(--pink); }
+  #help, #settings { width: 32px; height: 32px; padding: 0; color: var(--dim); background: none; display: grid; place-items: center; } #settings { margin-right: -12px; } #help:hover, #settings:hover { color: var(--text); }
+
+  aside { background: var(--panel); overflow-y: auto; padding: 18px 16px; }
+  #left { border-right: 1px solid var(--line); }
+  #right { border-left: 1px solid var(--line); }
+  h2 { font: 600 14px/1.2 var(--head); color: var(--text); margin: 24px 0 8px; }
+  h2:first-child { margin-top: 0; }
+  #drop { border-radius: 12px; padding: 18px 16px; color: var(--dim); font-size: 12px; cursor: pointer; background: var(--raise); transition: background .15s; }
+  #drop:hover { background: var(--hover); color: var(--soft); }
+  #drop b { color: var(--text); display: block; font-size: 14px; font-weight: 600; margin-bottom: 3px; }
+  #fileName { margin-top: 10px; font-weight: 600; word-break: break-all; }
+  ul.list { list-style: none; margin: 0; padding: 0; }
+  ul.list li { padding: 3px 0 3px 20px; position: relative; color: var(--soft); }
+  ul.list li::before { position: absolute; left: 0; top: 3px; width: 12px; text-align: center; }
+  li.ok::before { content: "✓"; color: var(--aqua); }
+  li.info::before { content: "·"; color: var(--dim); font-weight: 700; }
+  li.warn::before { content: "!"; color: var(--peach); font-weight: 700; }
+  li.error::before { content: "✕"; color: var(--red); }
+  ul.list li.warn { color: #ffd9bd; } ul.list li.error { color: #ffc2c2; }
+  .note { color: var(--dim); font-size: 12px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .note b { color: var(--soft); font-weight: 600; }
+
+  /* The view: the sunset, the models over it, and what floats on top. With a model loaded the sunset steps back. */
+  #view { position: relative; overflow: hidden; background: #1b1526; }
+  #scene { position: absolute; inset: 0; isolation: isolate; } #scene.plain { visibility: hidden; }
+  #scene::after { content: ""; position: absolute; inset: 0; background: #5d4470; mix-blend-mode: multiply; opacity: 0; transition: opacity .6s; }
+  #scene img { position: absolute; display: block; pointer-events: none; }
+  #scene .sky { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #scene .palm { bottom: 0; height: 92%; max-width: none; transition: transform .8s cubic-bezier(.2, .7, .2, 1), opacity .6s; }
+  #scene .palm.l { left: -10px; } #scene .palm.r { right: -10px; }
+  #view:has(#empty.hidden) #scene::after { opacity: 1; }
+  #view:has(#empty.hidden) .palm.l { transform: translateX(-38%); } #view:has(#empty.hidden) .palm.r { transform: translateX(38%); }
+  #canvas { position: absolute; inset: 0; }
+  #canvas canvas { display: block; width: 100%; height: 100%; }
+  .toolbar { position: absolute; left: 12px; top: 12px; max-width: calc(100% - 24px); display: flex; gap: 2px; align-items: center; flex-wrap: wrap; padding: 4px; border-radius: 12px; background: rgba(27, 21, 37, .94); }
+  .toolbar button, .toolbar select { font-size: 12px; padding: 5px 7px; background: none; color: var(--dim); }
+  .toolbar select { max-width: 180px; }
+  .toolbar button:hover:not(:disabled) { color: var(--text); }
+  .toolbar button:disabled { color: #65586f; }
+  .seg { display: inline-flex; gap: 2px; padding-right: 6px; margin-right: 4px; border-right: 1px solid var(--line); }
+  .seg button.on { background: var(--hover); color: var(--text); }
+  .toolbar .toggle.on { color: var(--aqua); }
+  #view:has(#empty:not(.hidden)) .toolbar, #view:has(#empty:not(.hidden)) .labels { display: none; }
+  .labels { position: absolute; bottom: 14px; left: 0; right: 0; display: flex; justify-content: space-around; pointer-events: none; color: var(--soft); font-size: 12px; }
+  #empty { position: absolute; inset: 0; padding: 13vh 24px 0; text-align: center; pointer-events: none; }
+  #empty b { display: block; font: 600 38px/1.1 var(--head); color: #fff4ea; text-wrap: balance; }
+  #empty p { margin: 12px 0 0; font-size: 15px; color: #f3d9d3; }
+  #empty kbd { background: rgba(27, 21, 37, .45); }
+  #dropOverlay { position: fixed; inset: 0; background: rgba(42, 16, 32, .8); display: none; align-items: center; justify-content: center; font: 600 32px/1 var(--head); color: var(--pink); z-index: 50; pointer-events: none; }
+  body.dragging #dropOverlay { display: flex; }
+
+  .mapTools { display: flex; gap: 8px; margin-bottom: 14px; }
+  #mapSummary { margin: 0 0 14px; font-size: 12px; color: var(--dim); }
+  #mapSummary b { color: var(--text); }
+  #mapSummary .bar { height: 4px; border-radius: 2px; background: var(--hover); margin: 8px 0 6px; overflow: hidden; }
+  #mapSummary .bar i { display: block; height: 100%; border-radius: 2px; background: var(--aqua); transition: width .3s; }
+  #mapSummary.bad .bar i { background: var(--peach); }
+  #mapSummary .miss { color: #ffc2c2; }
+  #spineNote { margin-bottom: 14px; padding: 0; border: 0; }
+  .group h3 { font-size: 13px; font-weight: 600; margin: 16px 0 4px; display: flex; cursor: pointer; user-select: none; }
+  .group h3::before { content: "▾"; color: var(--dim); width: 16px; transition: transform .15s; transform-origin: 5px 50%; }
+  .group.closed h3::before { transform: rotate(-90deg); }
+  .group h3 .name { flex: 1; }
+  .group h3 span { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; } .group h3 .name { color: var(--text); font-weight: 600; }
+  .group h3 span.full:not(.name) { color: var(--aqua); }
+  .group.closed .rows { display: none; }
+  .slot { display: grid; grid-template-columns: 88px 1fr 22px; gap: 4px; align-items: center; padding: 1px 4px 1px 10px; margin: 0 -4px; border-radius: 8px; }
+  .slot:hover { background: rgba(255, 236, 226, .035); }
+  .slot.sel { background: rgba(255, 122, 162, .16); }
+  .slot label { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot.required label::after { content: " *"; color: var(--pink); }
+  .slot select { width: 100%; padding: 4px 2px; min-width: 0; background: none; }
+  .slot.missing select { border-color: var(--red); color: #ffc2c2; }
+  .slot button { padding: 2px 0; line-height: 1.3; color: var(--dim); background: none; opacity: .6; }
+  .slot:hover button, .slot.sel button, .slot button:focus-visible, .slot button.on { opacity: 1; }
+  .slot button.on { color: var(--ink); background: var(--peach); }
+
+  #placePanel, #animPanel, #rigPanel, #texPanel { position: absolute; left: 12px; border-radius: 12px; background: rgba(27, 21, 37, .95); }
+  #placePanel { bottom: 40px; width: 268px; padding: 14px 16px; }
+  #placePanel b, #animPanel .top b { font: 600 14px/1.3 var(--head); }
+  #placePanel b { display: block; margin-bottom: 2px; }
+  #placePanel p { margin: 0 0 10px; color: var(--dim); font-size: 12px; }
+  #texPanel { top: var(--under, 64px); bottom: 24px; width: 320px; padding: 16px; display: flex; flex-direction: column; gap: 10px; z-index: 6; }
+  #texPanel .top { display: flex; align-items: center; gap: 8px; } #texPanel .top b { font: 600 16px/1.3 var(--head); } #texPanel .top span { flex: 1; color: var(--dim); font-size: 12px; text-align: right; }
+  #texPanel .top button { padding: 2px 8px; background: none; color: var(--dim); }
+  #texPanel p { margin: 0; color: var(--dim); font-size: 12px; } #texPanel .row { display: flex; gap: 6px; align-items: center; } #texPanel > .row button { flex: 1; padding: 6px 4px; }
+  #texParts { flex: 1 1 120px; min-height: 96px; overflow-y: auto; margin: 0 -8px; }
+  .part { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; background: none; text-align: left; }
+  .part.sel { background: var(--hover); } .part.over { background: var(--hover); border-color: var(--pink); }
+  .swatch { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 6px; background: #3a2f46 center / cover; object-fit: cover; color: var(--dim); font-size: 11px; }
+  .part .text { min-width: 0; } .part b, .part small, .pic small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .part b { font-weight: 600; } .part small, .pic small { color: var(--dim); font-size: 11px; } .part.bare small { color: var(--peach); }
+  #texPick { border-top: 1px solid var(--line); padding-top: 10px; }
+  #texPick .row b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #texPick .row button { font-size: 12px; padding: 4px 10px; }
+  #texTray { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 172px; overflow-y: auto; margin-top: 8px; }
+  .pic { min-width: 0; padding: 4px; background: none; } .pic .swatch { width: 100%; height: 56px; } .pic small { margin-top: 3px; }
+  body.texturing #dropOverlay { display: none; }
+  #view:has(#texPanel:not(.hidden)) .labels { display: none; }
+  #rigPanel { bottom: 24px; width: 268px; padding: 16px; z-index: 6; }
+  #rigPanel b { display: block; font: 600 16px/1.3 var(--head); margin-bottom: 4px; }
+  #rigPanel p { margin: 0 0 10px; color: var(--dim); font-size: 12px; } #rigPanel p + p { margin-top: -4px; }
+  #rigPanel .check { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  #rigPanel .row { display: flex; gap: 6px; margin-top: 8px; } #rigPanel .row button { flex: 1; padding: 6px 4px; }
+  #rigMarks { display: none; position: absolute; inset: 0; isolation: isolate; overflow: hidden; pointer-events: none; }
+  #view.rigging #rigMarks { display: block; }
+  #view.rigging .toolbar, #view.rigging .labels { display: none; }
+  .mark { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; display: flex; align-items: center; cursor: grab; pointer-events: auto; touch-action: none; }
+  .mark::before { content: ""; width: 14px; height: 14px; margin: 0 8px; flex: none; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--bg); background: #d9c8f0; transition: transform .12s; }
+  .mark.L::before { background: var(--aqua); } .mark.R::before { background: var(--pink); }
+  .mark:hover::before, .mark.held::before { transform: scale(1.35); } .mark.held { cursor: grabbing; z-index: 2; }
+  .mark span { padding: 1px 7px; border-radius: 6px; background: rgba(27, 21, 37, .82); color: var(--text); font-size: 11px; white-space: nowrap; pointer-events: none; }
+  .mark.R span { order: -1; position: absolute; right: 28px; opacity: 0; } .mark.R:hover span, .mark.R.held span { opacity: 1; }
+  #placePanel .xyz { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+  #placePanel .xyz label { color: var(--dim); font-size: 11px; } #placePanel .xyz input { width: 100%; padding: 4px 6px; }
+  #placePanel .check { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  #placePanel .row { display: flex; gap: 6px; } #placePanel .row button { flex: 1; padding: 5px 4px; }
+  #animPanel { top: 96px; bottom: 40px; width: 320px; padding: 14px; display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+  #animPanel .top { display: flex; align-items: center; gap: 8px; } #animPanel .top span { flex: 1; color: var(--dim); font-size: 11px; text-align: right; }
+  #animPanel .top button { padding: 2px 8px; background: none; color: var(--dim); }
+  #animPanel .row { display: flex; gap: 6px; align-items: center; } #animSearch { flex: 1; min-width: 0; } #animTime { flex: 1; min-width: 0; padding: 0; background: none; }
+  #animQuick { display: flex; flex-wrap: wrap; gap: 4px; } #animQuick button { padding: 2px 9px; font-size: 12px; border-radius: 999px; color: var(--soft); }
+  #animResults { flex: 1; overflow-y: auto; min-height: 60px; margin: 0 -4px; padding: 0 4px; }
+  #animResults button { display: block; width: 100%; text-align: left; background: none; border-radius: 6px; padding: 4px 6px; font-size: 12px; overflow-wrap: anywhere; }
+  #animResults button:hover { background: var(--hover); }
+  #animResults .dict.busy > button { color: var(--peach); }
+  #animResults .clips { margin: 0 0 6px 10px; }
+  #animResults .clips button { display: flex; gap: 8px; color: var(--soft); } #animResults .clips button span { margin-left: auto; color: var(--dim); white-space: nowrap; }
+  #animResults .clips button.on { background: rgba(255, 122, 162, .18); color: var(--text); }
+  #animResults .say { color: var(--dim); font-size: 12px; padding: 6px; } #animResults .say.err { color: #ffc2c2; }
+  #animControls { display: flex; flex-direction: column; gap: 6px; } #animControls.off { opacity: .4; pointer-events: none; }
+  #animClock { color: var(--dim); font-size: 11px; min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; } #animControls .check { flex: 1; display: flex; gap: 8px; align-items: center; }
+  #fixTextures, #rigModel { width: 100%; margin-top: 8px; }
+  #fixTextures.wanted, #rigModel.wanted { background: rgba(255, 191, 143, .16); color: var(--peach); }
+
+  #status { grid-column: 1 / -1; display: flex; align-items: center; padding: 0 16px; font-size: 12px; background: var(--panel); border-top: 1px solid var(--line); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.err { color: var(--red); }
+  #status.ok { color: var(--aqua); }
+
+  #helpBox, #gameBox, #setBox { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(18, 13, 25, .72); z-index: 60; }
+  #helpBox.open, #gameBox.open, #setBox.open { display: flex; }
+  #helpBox .card, #gameBox .card, #setBox .card { background: var(--panel); border-radius: 16px; padding: 26px 28px; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); max-height: calc(100vh - 32px); overflow-y: auto; }
+  #helpBox .card { min-width: 400px; } #gameBox .card { width: 600px; }
+  #helpBox h3, #gameBox h3, #setBox h3 { margin: 0 0 14px; font: 600 22px/1.2 var(--head); }
+  #helpBox table { border-collapse: collapse; width: 100%; }
+  #helpBox td { padding: 5px 0; color: var(--soft); } #helpBox td:first-child { width: 120px; }
+  #gameBox p { margin: 0 0 14px; color: var(--soft); overflow-wrap: anywhere; }
+  #gameBox p:empty { display: none; }
+  #gameBox p b { color: var(--text); font-weight: 600; }
+  #gameBox p.small { color: var(--dim); font-size: 12px; } #gameBox p.small b { color: var(--soft); }
+  #gameBox #gameTall { font-size: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(255, 191, 143, .12); color: #ffd9bd; }
+  #gameBox p.err { color: #ffc2c2; } #gameBox p.good { color: var(--aqua); }
+  #gameBox label { display: block; margin: 0 0 14px; color: var(--dim); } #gameBox label input { width: 100%; margin-top: 4px; }
+  #gameBox label.check { display: flex; gap: 12px; align-items: flex-start; font-size: 12px; } #gameBox label.check input { width: auto; margin: 3px 0 0; } #gameBox label.check b { color: var(--text); font-size: 13px; font-weight: 600; }
+  #gameBox label.check.hidden { display: none; }
+  #gameBox ul.list { margin-bottom: 14px; }
+  #gameBox .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; } #gameBox .buttons .grow { display: none; } #gameClose { margin-left: auto; }
+  #gameSteps li.now::before { content: "▸"; color: var(--pink); } #gameBox #gameSteps li.now { color: var(--text); font-weight: 600; } #gameBox #gameSteps li.todo { color: #7d6f88; }
+  /* Settings: what it is at the left, the choice at the right. */
+  #setBox .card { width: 620px; } #setBox h4 { margin: 18px 0 2px; font: 600 14px/1.2 var(--head); } #setBox h3 + h4, #setBox h3 + .desktop h4 { margin-top: 0; }
+  #setBox .set { display: flex; align-items: center; gap: 16px; padding: 6px 0; } #setBox .set > :first-child { flex: 1; min-width: 0; }
+  #setBox .set small { display: block; font-size: 12px; color: var(--dim); } #setBox .set small.good { color: var(--aqua); } #setBox .set small.bad { color: #ffd9bd; }
+  #setBox label.set { cursor: pointer; } #setBox .path { overflow-wrap: anywhere; color: var(--soft); } #setBox select { width: 200px; }
+  #setBox input[type=checkbox] { appearance: none; flex: none; width: 36px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: var(--hover); position: relative; cursor: pointer; }
+  #setBox input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
+  #setBox input[type=checkbox]:checked { background: var(--aqua); } #setBox input[type=checkbox]:checked::after { transform: translateX(16px); background: var(--panel); }
+  #setBox .pair { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 4px; } #setBox button.sure { background: var(--peach); color: var(--ink); }
+  #setBox .buttons { display: flex; justify-content: space-between; margin-top: 16px; }
+  .hidden { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1><img src="art/logo.png" alt="">VicePeds</h1>
+    <div class="steps" id="steps"><span data-step="load">Load</span><span data-step="map">Map bones</span><span data-step="fit">Check fit</span><span data-step="game">Install</span></div>
+    <label>Game skeleton <select id="target" autocomplete="off"></select></label>
+    <label>Height
+      <select id="heightMode" autocomplete="off">
+        <option value="model">The model's own</option>
+        <option value="target">The game character's</option>
+        <option value="custom">Custom</option>
+      </select>
+      <input id="heightValue" type="number" min="0.05" max="30" step="0.01" value="1.80" class="hidden"> <span id="heightUnit" class="hidden">m</span>
+    </label>
+    <div class="grow"></div>
+    <button id="settings" title="Settings (,)" aria-label="Settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 3h3.6l.5 2.6 1.9 1.1 2.5-.9 1.8 3.1-2 1.7v2.8l2 1.7-1.8 3.1-2.5-.9-1.9 1.1-.5 2.6h-3.6l-.5-2.6-1.9-1.1-2.5.9-1.8-3.1 2-1.7v-2.8l-2-1.7 1.8-3.1 2.5.9 1.9-1.1z"/></svg></button>
+    <button id="help" title="Keyboard shortcuts (?)">?</button>
+    <button id="export" disabled title="Save the fitted character as a .glb (E)">Export…</button>
+    <button id="game" class="primary" title="Put the character into the game, or take him out (I)">Install…</button>
+  </header>
+
+  <aside id="left">
+    <h2>Model</h2>
+    <div id="drop"><b>Drop a character here</b>OBJ, FBX, GLB, Blender and more, rigged or not.<br>Textures and materials in its folder are found by themselves.</div>
+    <input id="fileInput" type="file" multiple class="hidden" accept=".fbx,.glb,.gltf,.vrm,.obj,.mtl,.dae,.stl,.ply,.3ds,.usdz,.blend,.png,.jpg,.jpeg,.tga,.tif,.tiff,.bin,.webp,.bmp">
+    <div id="fileName"></div>
+    <h2>Checks</h2>
+    <ul id="checks" class="list"><li class="info">Nothing loaded yet</li></ul>
+    <button id="rigModel" disabled title="Give the model bones and skin weights, from a few dots on its body (R)">Rig model</button>
+    <button id="fixTextures" disabled title="Put the right images on the model: from image files, or from the Blender file it came from (X)">Fix textures</button>
+    <h2>Fit</h2>
+    <ul id="report" class="list"></ul>
+    <div class="note"><b>Install</b> puts the fitted character in Jason's place, with its own textures. The same window brings
+      normal Jason back. Lucia can't be replaced yet. <b>Save as new character</b>, in that window too, adds him to the game as
+      someone new.</div>
+  </aside>
+
+  <section id="view">
+    <div id="scene"><img class="sky" src="art/sky.svg" alt=""><img class="palm l" src="art/palms-left.svg" alt=""><img class="palm r" src="art/palms-right.svg" alt=""></div>
+    <div id="canvas"></div>
+    <div class="toolbar">
+      <div class="seg" id="viewMode">
+        <button data-mode="original">Original</button><button data-mode="both" class="on">Both</button><button data-mode="fitted">Fitted</button>
+      </div>
+      <button id="showBones" class="toggle on" title="Show the fitted skeleton (B)">Bones</button>
+      <button id="showGame" class="toggle" title="Show the game's own skeleton (G)">Game skeleton</button>
+      <button id="gameLook" class="toggle on" title="Show the textures as the game will: solid, without the file's metal, glass and glow. Off: everything the file says (T)">Game look</button>
+      <button id="neon" class="toggle on" title="Pink and aqua rim lights; off: neutral studio light for judging colors (L)">Neon lights</button>
+      <button id="place" class="toggle" disabled title="Pick a joint and move it by hand (J)">Place joints</button>
+      <button id="follow" class="toggle" title="Fly the camera to a joint when you add or pick it (C)">Camera to joint</button>
+      <button id="motion" class="toggle" disabled title="Play the test motion (Space)">▶ Test motion</button>
+      <button id="loadAnim" class="toggle" disabled title="Play the game's own animations on your character (A)">Game animations</button>
+      <select id="clips" class="hidden"></select>
+      <input id="animInput" type="file" class="hidden" accept=".glb,.gltf,.fbx">
+    </div>
+    <div id="animPanel" class="hidden">
+      <div class="top"><b>Game animations</b><span id="animCount"></span><button id="animClose" title="Close (Esc)">✕</button></div>
+      <div class="row"><input id="animSearch" type="search" placeholder="Search, for example: sit chair" spellcheck="false">
+        <select id="animKind" title="What the animations are for"><option value="people">People</option><option value="animals">Animals</option><option value="other">Other</option><option value="all">All</option></select></div>
+      <div id="animQuick">
+        <button data-find="mega GENDER_generic normal standing idle">Idle</button><button data-find="mega GENDER_generic pa walk neutral">Walk</button><button data-find="mega GENDER_generic pa run neutral">Run</button><button data-find="GENDER_generic normal crouching walk stance">Crouch</button><button data-find="melee unarmed">Fight</button><button data-find="combat standing">Combat</button><button data-find="scenarios sit">Sit</button><button data-find="dance">Dance</button><button data-find="swim">Swim</button><button data-find="jason">Jason</button>
+      </div>
+      <div id="animResults"></div>
+      <div id="animControls" class="off">
+        <div class="row"><button id="animPause">❚❚ Pause</button><input id="animTime" type="range" min="0" max="1" step="0.001" value="0"><span id="animClock"></span></div>
+        <div class="row"><label class="check"><input id="animStay" type="checkbox" checked> Stay in place</label>
+          <select id="animSpeed" title="Speed"><option value="0.25">¼ speed</option><option value="0.5">½ speed</option><option value="1" selected>Full speed</option><option value="2">2× speed</option></select></div>
+      </div>
+      <button id="animFile" title="A .glb or .fbx with animations on GTA VI's bone names">Open an animation file…</button>
+    </div>
+    <div id="texPanel" class="hidden">
+      <div class="top"><b>Fix textures</b><span id="texCount"></span><button id="texClose" title="Close (Esc)">✕</button></div>
+      <p>Drop the model's images here and they go on by name. To choose yourself, click a part, then its image.</p>
+      <div class="row"><button id="texChoose">Choose images…</button><button id="texBlend" title="Get the colors back from the Blender file this model came from. Needs Blender">From .blend file</button></div>
+      <input id="texInput" type="file" multiple class="hidden" accept=".png,.jpg,.jpeg,.tga,.tif,.tiff,.webp,.bmp,.gif">
+      <div id="texParts"></div>
+      <div id="texPick" class="hidden">
+        <div class="row"><b id="texPickName"></b><button id="texFlip" title="For an image that sits on the model the wrong way up">Flip image</button></div>
+        <p id="texNone">No images yet. Drop some here, or choose them above.</p>
+        <div id="texTray"></div>
+      </div>
+      <div class="row"><button id="texUndo" title="Ctrl+Z">Undo</button><button id="texDone" class="primary" title="Esc">Done</button></div>
+    </div>
+    <div id="rigMarks"></div>
+    <div id="rigPanel" class="hidden">
+      <b>Rig this model</b><p id="rigText"></p>
+      <p>Turn the view to check from the side. There, a drag sets the depth.</p>
+      <label class="check"><input id="rigMirror" type="checkbox"> Both sides move together</label>
+      <label class="check"><input id="rigStiff" type="checkbox"> Stiff parts, for robots and armor</label>
+      <div class="row"><button id="rigTurn" title="It should face you: turn it a quarter">Turn</button><button id="rigTip" title="It should stand up: tip it over a quarter">Tip over</button></div>
+      <div class="row"><button id="rigUndo" title="Ctrl+Z">Undo</button><button id="rigGuess" title="Put the dots back where they probably go">Guess again</button></div>
+      <div class="row"><button id="rigCancel" title="Esc">Cancel</button><button id="rigGo" class="primary" title="Enter">Rig it</button></div>
+    </div>
+    <div id="placePanel" class="hidden">
+      <b id="placeName"></b><p id="placeText"></p>
+      <div id="placeFields">
+        <div class="xyz"><label>Sideways, cm<input id="placeX" type="number" step="0.5"></label><label>Height, cm<input id="placeY" type="number" step="0.5"></label><label>Forward, cm<input id="placeZ" type="number" step="0.5"></label></div>
+        <label class="check"><input id="placeMirror" type="checkbox"> Move the other side the same way</label>
+      </div>
+      <div class="row"><button id="placeUndo" title="Ctrl+Z">Undo</button><button id="placeReset">Reset joint</button><button id="placeResetAll">Reset all</button></div>
+    </div>
+    <div class="labels" id="labels"><span>Original</span><span>Fitted to the game skeleton</span></div>
+    <div id="empty"><b>Drop in a character</b><p>An .obj, .fbx, .glb, .blend or other 3D model, rigged or not. Or press <kbd>O</kbd> to pick one.</p></div>
+  </section>
+
+  <aside id="right">
+    <h2>Bone mapping</h2>
+    <div class="mapTools">
+      <button id="autoMap" disabled>Map automatically</button>
+      <button id="clearMap" disabled>Clear</button>
+    </div>
+    <div id="mapSummary" class="hidden"></div>
+    <div id="spineNote" class="note hidden" style="margin-top:0"></div>
+    <div id="slots"></div>
+  </aside>
+
+  <div id="status">Drop a rigged character to start.</div>
+</div>
+<div id="dropOverlay">Drop to load</div>
+<div id="helpBox"><div class="card"><h3>Keyboard shortcuts</h3><table>
+  <tr><td><kbd>O</kbd></td><td>Open a character</td></tr>
+  <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Original / Both / Fitted</td></tr>
+  <tr><td><kbd>Space</kbd></td><td>Test motion on / off</td></tr>
+  <tr><td><kbd>A</kbd></td><td>The game's animations</td></tr>
+  <tr><td><kbd>B</kbd></td><td>Bones</td></tr>
+  <tr><td><kbd>G</kbd></td><td>Game skeleton</td></tr>
+  <tr><td><kbd>J</kbd></td><td>Place joints by hand</td></tr>
+  <tr><td><kbd>C</kbd></td><td>Camera flies to a joint you add or pick</td></tr>
+  <tr><td><kbd>Ctrl</kbd> <kbd>Z</kbd></td><td>Undo a joint or mapping change</td></tr>
+  <tr><td><kbd>X</kbd></td><td>Fix textures: from images or the .blend file</td></tr>
+  <tr><td><kbd>R</kbd></td><td>Rig model: give it bones</td></tr>
+  <tr><td><kbd>T</kbd></td><td>Textures as in the game / as the file says</td></tr>
+  <tr><td><kbd>L</kbd></td><td>Neon lights / neutral light</td></tr>
+  <tr><td><kbd>F</kbd></td><td>Frame the view</td></tr>
+  <tr><td><kbd>I</kbd></td><td>Install into the game</td></tr>
+  <tr><td><kbd>E</kbd></td><td>Export</td></tr>
+  <tr><td><kbd>,</kbd></td><td>Settings</td></tr>
+  <tr><td><kbd>?</kbd> <kbd>Esc</kbd></td><td>This list / close it</td></tr>
+</table></div></div>
+<div id="setBox"><div class="card"><h3>Settings</h3>
+  <div class="desktop"><h4>Where things are</h4>
+    <div class="set"><span>Game folder<span class="path"><br><span id="setGame"></span></span><small id="setGameNote"></small></span><button id="setGameChoose">Choose…</button></div>
+    <div class="set"><span>VODKA folder<span class="path"><br><span id="setVodka"></span></span><small id="setVodkaNote"></small></span><button id="setVodkaChoose">Choose…</button></div>
+  </div>
+  <div class="desktop"><h4>Saving</h4>
+    <div class="set"><span>Custom Characters folder<span class="path"><br><span id="setFolder"></span></span><small id="setFolderNote"></small></span></div>
+    <div class="pair"><button id="setFolderChoose">Choose folder…</button><button id="setFolderOpen">Open it</button><button id="setFolderUsual" title="VODKA's own mods\Custom Characters">Use VODKA's folder</button></div>
+    <label class="set"><span>Export straight into that folder<small>Off: Export asks where to save each time. A file that is there is never replaced.</small></span><input id="setAsk" type="checkbox"></label>
+  </div>
+  <h4>New models</h4>
+  <label class="set"><span>Game skeleton to start with</span><select id="setTarget" autocomplete="off"></select></label>
+  <label class="set"><span>Height to start with</span><select id="setHeight" autocomplete="off"><option value="model">The model's own</option><option value="target">The game character's</option></select></label>
+  <h4>View</h4>
+  <label class="set"><span>Keep the view's buttons as I left them<small>Bones, Game skeleton, Game look, Neon lights and Camera to joint.</small></span><input id="setView" type="checkbox"></label>
+  <label class="set"><span>Sunset behind the model</span><input id="setScenery" type="checkbox"></label>
+  <label class="set"><span>Faster view<small>Draws it less sharp. For when turning a heavy model is choppy.</small></span><input id="setFast" type="checkbox"></label>
+  <label class="set desktop"><span>Open the window at the size I left it</span><input id="setSize" type="checkbox"></label>
+  <div class="desktop"><h4>Blender</h4>
+    <div class="set"><span><span id="setBlender" class="path"></span><small>Opens .blend files and gets lost colors back.</small></span><button id="setBlenderChoose">Choose…</button></div></div>
+  <h4>Remembered models</h4>
+  <div class="set"><small id="setModels"></small><button id="setForget">Forget them</button></div>
+  <div class="buttons"><button id="setReset" title="Puts everything in this window back to how it came. Remembered models stay">Reset settings</button><button id="setClose" class="primary">Done</button></div>
+</div></div>
+<div id="gameBox"><div class="card"><h3>Install into game</h3>
+  <p id="gameNow"></p>
+  <label id="gameNameRow">Name <input id="gameName" maxlength="60" spellcheck="false"></label>
+  <label id="gameOwnRow" class="check"><input id="gameOwn" type="checkbox" checked> <span><b>Keep the model's own proportions</b><br>Gives
+    Jason a skeleton with this model's bone lengths, instead of reshaping the model to fit Jason's. Best for models built very
+    differently from him.</span></label>
+  <label id="gameBodyRow" class="check"><input id="gameBody" type="checkbox" checked> <span><b>Collision that fits the model</b><br>A
+    small model gets a small body to hit and to fit through gaps, and a giant a big one. Off: Jason's own size. Needs the model's
+    own proportions.</span></label>
+  <p id="gameNewRow" class="small"><b>Install</b> puts the character in Jason's place. <b>Save as new character</b> makes a new person
+    instead: a file in the game's Custom Characters folder, which the game loads when it starts. Nobody is replaced, you can have
+    many, and the two options above don't matter: a new character always keeps the model's own proportions.</p>
+  <p id="gameTall" class="hidden"></p>
+  <ul id="gameSteps" class="list hidden"></ul>
+  <p id="gameText"></p>
+  <p id="gameNote" class="small"></p>
+  <div class="buttons">
+    <button id="gameNormal" class="hidden">Back to normal Jason</button><button id="gameSwap" class="hidden"></button>
+    <div class="grow"></div><button id="gameClose">Close</button><button id="gameNew">Save as new character</button><button id="gameGo" class="primary">Install</button>
+  </div></div></div>
+<script src="dist/app.js"></script>
+</body>
+</html>

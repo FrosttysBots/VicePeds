@@ -1,0 +1,488 @@
+diff --git a/core/src/write.rs b/core/src/write.rs
+index b7f1eb7..c01d2f8 100644
+--- a/core/src/write.rs
++++ b/core/src/write.rs
+@@ -30,8 +30,9 @@ pub struct Change {
+     /// its 16 zero bytes and its chunk table
+     pub raw: bool,
+     /// a resource's new virtual size, when the one who made `bytes` knows it (a converted form that grew
+-    /// the virtual block): then a resource with a physical block takes another length, as long as its
+-    /// physical block keeps its own
++    /// the virtual block, or a sized resource file that gives both blocks): then a resource with a
++    /// physical block takes another length, and the rest of `bytes` is its physical block, which may
++    /// have another length too
+     pub virt: Option<u64>,
+ }
+ 
+@@ -247,7 +248,8 @@ fn plan(exe: &Exe, a: &Archive, changes: Vec<Change>) -> Result<(Vec<u8>, Vec<It
+             Some(f) => *f,
+         };
+         let mut raw: RawValues = vec![(COL_NAME, c.name.to_le_bytes().to_vec())];
+-        if let (true, Some(h32)) = (has(COL_HASH32), c.hash32) {
++        // the game's archives give a nested archive no joaat
++        if let (true, Some(h32)) = (has(COL_HASH32), c.hash32.filter(|_| c.ty != Some(0))) {
+             raw.push((COL_HASH32, h32.to_le_bytes().to_vec()));
+         }
+         // a location record of the archive's own kind; its fields are filled in at layout
+@@ -255,10 +257,78 @@ fn plan(exe: &Exe, a: &Archive, changes: Vec<Change>) -> Result<(Vec<u8>, Vec<It
+         raw.push(loc);
+         items.push(new_item(raw, c, form, &has, 0x1000).with_context(|| format!("{}: entry {name:016x}", a.label))?);
+     }
++    sort_by_hash32(&mut items);
+     let (toc_bytes, offsets) = lay_out(&toc, &a.header, &items, &runs)?;
+     Ok((toc_bytes, items, offsets))
+ }
+ 
++/// The joaat of an item's name, as the archive holds it.
++fn hash32_of(it: &Item) -> Option<u32> {
++    it.raw.iter().find(|r| r.0 == COL_HASH32).map(|r| rd32(&r.1, 0))
++}
++
++/// The game's archives hold their entries by ascending joaat, those without one first. Stable, so an
++/// archive already in order keeps it.
++fn sort_by_hash32(items: &mut [Item]) {
++    items.sort_by_key(|it| hash32_of(it).map_or(0, |h| h as u64 + 1));
++}
++
++/// Writes an archive holding only the entries of `a` that `picks` names (old name hash and type, new
++/// name hash and joaat), their stored bytes as they are, under a new archive id.
++pub fn carve(exe: &Exe, a: &Archive, picks: &[(u64, Option<u8>, u64, u32)], id: u64, out: &mut dyn Write) -> Result<()> {
++    let (toc, raws) = a.raw_toc(exe)?;
++    let runs = array_runs(&a.header, &toc)?;
++    let mut items = Vec::new();
++    for &(old, ty, name, h32) in picks {
++        let (e, raw) = a.entries.iter().zip(&raws).find(|(e, _)| e.name == old && (ty.is_none() || e.ty == ty)).with_context(|| format!("{old:016x} is not in {}", a.label))?;
++        ensure!(!raw.iter().any(|r| r.0 == COL_CIPHER), "{old:016x} is encrypted");
++        let mut raw = raw.clone();
++        for r in raw.iter_mut() {
++            match r.0 {
++                COL_NAME => r.1 = name.to_le_bytes().to_vec(),
++                COL_HASH32 => r.1 = h32.to_le_bytes().to_vec(),
++                _ => {}
++            }
++        }
++        items.push(Item { raw, src: Err(a.read_raw(e)?), size: e.size, ty: e.ty, align: 0x1000 });
++    }
++    sort_by_hash32(&mut items);
++    if std::env::var_os("CARVE_COLUMNS").is_some() {
++        for it in &items { eprintln!("{}", it.raw.iter().map(|r| format!("{:016X}={}", r.0, r.1.iter().map(|b| format!("{b:02x}")).collect::<String>())).collect::<Vec<_>>().join(" ")); }
++        for r in &runs { eprintln!("run {:016X} {:X}..{:X}", r.0, r.1, r.2); }
++    }
++    // a run of arrays goes only with entries that point into it, cut down to their own arrays: a raw value holds where
++    // its array is in the table, and a count. Only the floats' column (4 bytes each) is taken; no entry carved so far has another.
++    let mut toc = toc;
++    let mut kept = Vec::new();
++    for (col, start, end) in runs {
++        let mut own = Vec::new();
++        for r in items.iter_mut().flat_map(|it| it.raw.iter_mut()).filter(|r| r.0 == col) {
++            ensure!(col == 0xD07A_10F0_4686_160D, "an entry has an array in column {col:016X}, which carve does not move");
++            let (at, n) = (rd32(&r.1, 0) as usize, 4 * rd32(&r.1, 4) as usize);
++            ensure!(at >= start && at + n <= end, "an array outside its run");
++            r.1[..4].copy_from_slice(&((start + own.len()) as u32).to_le_bytes());
++            own.extend_from_slice(&toc[at..at + n]);
++        }
++        if !own.is_empty() {
++            toc[start..start + own.len()].copy_from_slice(&own);
++            kept.push((col, start, start + own.len()));
++        }
++    }
++    let runs = kept;
++    let (mut head, offsets) = lay_out(&toc, &a.header, &items, &runs)?;
++    head[0x10..0x18].copy_from_slice(&id.to_le_bytes());
++    out.write_all(&head)?;
++    let mut pos = head.len() as u64;
++    for (it, &at) in items.iter().zip(&offsets) {
++        let Err(bytes) = &it.src else { unreachable!() };
++        out.write_all(&vec![0u8; (at - pos) as usize])?;
++        out.write_all(bytes)?;
++        pos = at + bytes.len() as u64;
++    }
++    Ok(())
++}
++
+ /// Header and TOC for `items`, and where each goes: right after the TOC, each at its alignment.
+ fn lay_out(toc: &[u8], h: &Header, items: &[Item], runs: &[(u64, usize, usize)]) -> Result<(Vec<u8>, Vec<u64>)> {
+     let (ncol, ntr) = (h.columns() as usize, h.trailer_columns() as usize);
+@@ -329,15 +399,28 @@ fn new_item(mut raw: RawValues, c: Change, form: Form, has: &dyn Fn(u64) -> bool
+             // and the low bits take one value per resource type (36 types, 1,153,560 resources; u32[1]
+             // & 0xF eight values) and stay, as the type does. The file does not say where the virtual
+             // block ends, so a resource with a physical block takes contents of its old length only,
+-            // unless the change says it (`Change::virt`); one without (text tables) takes any length
+-            // as its virtual block.
++            // unless the change says it (`Change::virt`): then what follows the virtual block is the
++            // physical block, of any length, and both sizes are written. One without a physical block
++            // (text tables) takes any length as its virtual block.
+             let r = raw.iter_mut().find(|r| r.0 == COL_LOC_RSC).context("a resource without a resource location")?;
+-            let (w0, phys) = (rd32(&r.1, 0), (rd32(&r.1, 4) & 0xFFFF_FFF0) as u64);
++            let (w0, w1) = (rd32(&r.1, 0), rd32(&r.1, 4));
++            let phys = (w1 & 0xFFFF_FFF0) as u64;
+             let old = (w0 & 0x7FFF_FFF0) as u64 + phys;
+-            ensure!(phys == 0 || size == old || c.virt == Some(size.wrapping_sub(phys)), "a resource with a physical block takes contents of its old length ({old} bytes), not {size}: where its virtual block would end is not known");
+-            let virt = size - phys;
++            let virt = match c.virt {
++                Some(v) => {
++                    ensure!(v <= size, "a virtual block of {v} bytes in contents of {size}");
++                    v
++                }
++                None => {
++                    ensure!(phys == 0 || size == old, "a resource with a physical block takes contents of its old length ({old} bytes), not {size}: where its virtual block would end is not known");
++                    size - phys
++                }
++            };
++            let new_phys = size - virt;
+             ensure!(virt % 16 == 0 && virt > 0 && virt <= 0x7FFF_FFF0, "a resource's virtual block is a multiple of 16 bytes, from 16 to 0x7FFFFFF0, not {virt}");
++            ensure!(new_phys % 16 == 0 && new_phys <= 0xFFFF_FFF0, "a resource's physical block is a multiple of 16 bytes, up to 0xFFFFFFF0, not {new_phys}");
+             r.1[..4].copy_from_slice(&((w0 & 0x8000_000F) | virt as u32).to_le_bytes());
++            r.1[4..8].copy_from_slice(&((w1 & 0xF) | new_phys as u32).to_le_bytes());
+             ensure!(has(COL_CHUNKS), "a resource in an archive without a chunk column");
+             let (data, t) = resource_chunks(&c.bytes, virt as usize, fmt, !c.raw)?;
+             table = Some((t, fmt));
+@@ -670,13 +753,20 @@ mod tests {
+             let err = new_item(vec![(COL_LOC_RSC, loc.clone())], c, Form::Resource(2), &|c| c == COL_CHUNKS, 16).err().unwrap();
+             assert!(format!("{err}").contains("old length"), "{err}");
+         }
+-        // unless the change says where its virtual block ends, and the physical block keeps its length
++        // unless the change says where its virtual block ends
+         let grown = virt + 0x40;
+         let c = Change { virt: Some(grown as u64), name: 1, hash32: None, ty: Some(5), bytes: vec![0; grown + phys], raw: false };
+         let it = new_item(vec![(COL_LOC_RSC, loc.clone())], c, Form::Resource(2), &|c| c == COL_CHUNKS, 16).unwrap();
+         assert_eq!(rd32(&it.raw.iter().find(|r| r.0 == COL_LOC_RSC).unwrap().1, 0), 0x8000_0003 | grown as u32);
+         assert_eq!(table_of(&it).1.iter().map(|c| c.size as usize).collect::<Vec<_>>(), [grown, 0x2_0000, 0x40]);
++        // then the physical block may take another length too, and its size is written as well (its low
++        // bits kept)
+         let c = Change { virt: Some(grown as u64), name: 1, hash32: None, ty: Some(5), bytes: vec![0; grown + phys + 16], raw: false };
++        let it = new_item(vec![(COL_LOC_RSC, loc.clone())], c, Form::Resource(2), &|c| c == COL_CHUNKS, 16).unwrap();
++        let w1 = rd32(&it.raw.iter().find(|r| r.0 == COL_LOC_RSC).unwrap().1, 4);
++        assert_eq!((w1 & !0xF, w1 & 0xF), ((phys + 16) as u32, rd32(&loc, 4) & 0xF));
++        assert_eq!(table_of(&it).1.iter().map(|c| c.size as usize).sum::<usize>(), grown + phys + 16);
++        let c = Change { virt: Some(grown as u64), name: 1, hash32: None, ty: Some(5), bytes: vec![0; grown + phys + 8], raw: false };
+         assert!(new_item(vec![(COL_LOC_RSC, loc.clone())], c, Form::Resource(2), &|c| c == COL_CHUNKS, 16).is_err());
+         // without one (a text table), any length is its virtual block
+         let mut text = vec![0u8; 24];
+@@ -1100,6 +1190,19 @@ mod tests {
+         let longer = vec![Change { virt: None, name: 5, hash32: None, ty: Some(5), bytes: vec![0; pixels.len() + 16], raw: false }];
+         let e2 = format!("{:#}", rebuild(&exe, &a, longer, &mut std::io::sink()).err().unwrap());
+         assert!(e1 == e2 && e1.contains("0.rpf: entry 0000000000000005") && e1.contains("old length"), "{e1} / {e2}");
++        // with its virtual size given, both blocks may take another length, and both sizes are written
++        let mut sized = vec![0x11u8; 0x60];
++        sized.extend((0..pixels.len() + 0x30).map(|i| i as u8));
++        let p2 = dir.join("2.rpf");
++        let grown = || vec![Change { virt: Some(0x60), name: 5, hash32: None, ty: Some(5), bytes: sized.clone(), raw: false }];
++        check(&exe, &a, grown()).unwrap();
++        rebuild(&exe, &a, grown(), &mut std::fs::File::create(&p2).unwrap()).unwrap();
++        let g = Archive::open(&exe, &p2).unwrap();
++        let g5 = g.entries.iter().find(|e| e.name == 5).unwrap();
++        assert_eq!((g.read(&exe, g5).unwrap(), g5.virt, g5.size), (sized.clone(), 0x60, sized.len() as u64));
++        // a physical block that is not a multiple of 16 is refused
++        let odd = vec![Change { virt: Some(0x60), name: 5, hash32: None, ty: Some(5), bytes: vec![0; 0x60 + 0x28], raw: false }];
++        assert!(format!("{:#}", check(&exe, &a, odd).err().unwrap()).contains("physical block is a multiple of 16"));
+         let _ = std::fs::remove_dir_all(dir);
+     }
+ 
+diff --git a/src/main.rs b/src/main.rs
+index 70f587a..37b0e83 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -197,6 +197,16 @@ enum Cmd {
+         #[arg(short, long)]
+         out: PathBuf,
+     },
++    /// Write a small archive holding only some entries of another, renamed
++    Carve {
++        /// The archive (nested ones included)
++        archive: String,
++        /// OLD.ext=NEW.ext, one for each entry to take
++        #[arg(required = true)]
++        picks: Vec<String>,
++        #[arg(short, long)]
++        out: PathBuf,
++    },
+     /// Write a copy of an archive with every file under a folder added or replaced (their paths
+     /// relative to the folder are the entry names, as `extract` writes them)
+     Repack {
+@@ -734,7 +744,7 @@ fn run(cli: Cli) -> Result<()> {
+         Cmd::Mod { cmd: ModCmd::Init { .. } | ModCmd::List { .. } | ModCmd::Loader { .. } } | Cmd::Hash { .. } | Cmd::Whatis { .. } | Cmd::Names { cmd: NamesCmd::Export { .. } } => unreachable!(),
+         Cmd::Grep { path, .. } | Cmd::Diff { old: path, .. } | Cmd::Tui { path, .. } => path.clone(),
+         Cmd::Verify { path, .. } => if Path::new(path).is_dir() { PathBuf::from(path) } else { split(path)?.0 },
+-        Cmd::Replace { path, .. } | Cmd::Add { archive: path, .. } | Cmd::Repack { archive: path, .. } => split(path)?.0,
++        Cmd::Replace { path, .. } | Cmd::Add { archive: path, .. } | Cmd::Repack { archive: path, .. } | Cmd::Carve { archive: path, .. } => split(path)?.0,
+     };
+     // a texture store needs no executable (and no key): without one the platform is the only one there is
+     let store = matches!(&cli.cmd, Cmd::Convert { path, .. } if [Path::new(path), Path::new(path).parent().unwrap_or(Path::new(""))].iter().any(|p| p.to_string_lossy().to_ascii_lowercase().ends_with(".ttpf") && p.is_file()));
+@@ -865,6 +875,25 @@ fn run(cli: Cli) -> Result<()> {
+             let (name, ty, hash32) = write::naming(&ctx.exe, &name);
+             ctx.write(chain, a, vec![write::Change { virt: None, name, hash32, ty, bytes, raw: ty == Some(0) }], &out)
+         }
++        Cmd::Carve { archive, picks, out } => {
++            let (a, e) = ctx.open(&archive)?;
++            if e.is_some() { bail!("{archive} is an entry, not an archive") }
++            let mut list = Vec::new();
++            for p in &picks {
++                let (old, new) = p.split_once('=').with_context(|| format!("{p}: OLD.ext=NEW.ext"))?;
++                let ((o, ty, _), (n, nty, h)) = (write::naming(&ctx.exe, old), write::naming(&ctx.exe, new));
++                ensure!(ty == nty, "{p}: the two names have different types");
++                list.push((o, ty, n, h.context("no joaat")?));
++            }
++            let id = out.file_stem().map_or(0, |s| vicerpf_core::hash::name64(&format!("carved/{}", s.to_string_lossy())));
++            let mut buf = Vec::new();
++            write::carve(&ctx.exe, &a, &list, id, &mut buf)?;
++            std::fs::write(&out, &buf).with_context(|| format!("writing {}", out.display()))?;
++            let back = write::read_back(&ctx.exe, &out)?;
++            ensure!(back.entries.len() == list.len(), "read back with {} entries", back.entries.len());
++            println!("{} written: {} entries", out.display(), list.len());
++            Ok(())
++        }
+         Cmd::Repack { archive, dir, out } => {
+             let (chain, a, e) = ctx.chain(&archive)?;
+             if e.is_some() { bail!("{archive} is an entry, not an archive") }
+diff --git a/src/modpack.rs b/src/modpack.rs
+index 4631f1d..fa7295f 100644
+--- a/src/modpack.rs
++++ b/src/modpack.rs
+@@ -137,7 +137,25 @@ pub(crate) fn unreadable(pf: &'static Platform, d: &[u8], name: &str, virt: u64)
+ /// A raw replacement's problems: contents of another kind than the entry's, or that do not read as
+ /// that kind, a broken archive for an archive, or a resource whose physical block (pixels, vertices)
+ /// would not keep its size.
++/// A sized resource file: `VRES`, u32 1, u32 virtual block bytes, u32 physical block bytes, then the
++/// two blocks. A whole resource does not say where its virtual block ends, so a raw file of one keeps
++/// the entry's physical length; this one says it, so both blocks may have another length (a model
++/// written anew). Gives the virtual size and the blocks.
++pub(crate) fn sized(bytes: &[u8]) -> Option<(u64, &[u8])> {
++    let word = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) as u64;
++    if bytes.len() < 16 || &bytes[..4] != b"VRES" || word(4) != 1 {
++        return None;
++    }
++    (16 + word(8) + word(12) == bytes.len() as u64).then(|| (word(8), &bytes[16..]))
++}
++
+ pub(crate) fn check_raw(ctx: &Ctx, a: &Archive, e: &vicerpf_core::rpf::Entry, bytes: &[u8], path: &str, r: &mut Report) {
++    check_raw_sized(ctx, a, e, bytes, None, path, r)
++}
++
++/// `check_raw`, for contents whose virtual size is `given` (a sized resource file), or as the entry's
++/// physical length leaves it.
++fn check_raw_sized(ctx: &Ctx, a: &Archive, e: &vicerpf_core::rpf::Entry, bytes: &[u8], given: Option<u64>, path: &str, r: &mut Report) {
+     let Ok(old) = a.read(&ctx.exe, e) else { return };
+     let name = ctx.name(e);
+     // a text table's header with a body that does not read is told by contents() below
+@@ -151,14 +169,20 @@ pub(crate) fn check_raw(ctx: &Ctx, a: &Archive, e: &vicerpf_core::rpf::Entry, by
+     }
+     // a body of garbage behind the right header, or of the right size, is not the entry's format
+     if let (None, Some((k, what, Ok(n)))) = (other, contents(ctx.exe.platform, &old, &name, e.virt, table).filter(|c| c.2.as_ref().is_ok_and(|&n| n > 0))) {
+-        let virt = if e.virt > 0 { (bytes.len() as u64).saturating_sub(e.size - e.virt) } else { 0 };
++        let virt = if e.virt > 0 { given.unwrap_or_else(|| (bytes.len() as u64).saturating_sub(e.size - e.virt)) } else { 0 };
+         match contents(ctx.exe.platform, bytes, &name, virt, table) {
+             Some((_, _, Ok(m))) if m > 0 => {}
+             Some((_, _, Err(err))) => r.errors.push(format!("{path}: the entry is {k} ({what}: {n}); the file does not read as one: {err:#}")),
+             _ => r.errors.push(format!("{path}: the entry is {k} ({what}: {n}); the file holds none")),
+         }
+     }
+-    if e.virt > 0 {
++    if let Some(v) = given {
++        if e.virt == 0 {
++            r.errors.push(format!("{path}: a sized resource file (VRES) for an entry that is not a resource"));
++        } else if v == 0 || v % 16 != 0 || (bytes.len() as u64 - v) % 16 != 0 {
++            r.errors.push(format!("{path}: a sized resource file whose blocks ({v} and {} bytes) are not multiples of 16", bytes.len() as u64 - v));
++        }
++    } else if e.virt > 0 {
+         let phys = e.size - e.virt;
+         if (bytes.len() as u64) < phys + 16 || (bytes.len() as u64 - phys) % 16 != 0 {
+             r.errors.push(format!("{path}: a resource whose physical block is {phys} bytes; this file ({} bytes) does not keep it", bytes.len()));
+@@ -229,7 +253,7 @@ fn rebuild(ctx: &Ctx, a: &Archive, files: Vec<(Vec<String>, PathBuf)>, out: Opti
+     // each file names an entry of `a` (the longest run of its parts that does), or one inside a nested archive
+     let mut changes: Vec<(String, write::Change)> = Vec::new();
+     // whole-file replacements by entry, with the file's path; kept until the edits are known
+-    let mut raws: BTreeMap<usize, (String, Vec<u8>)> = BTreeMap::new();
++    let mut raws: BTreeMap<usize, (String, Vec<u8>, Option<u64>)> = BTreeMap::new();
+     let mut nested: BTreeMap<usize, Vec<(Vec<String>, PathBuf)>> = BTreeMap::new();
+     // converted forms (unconvert.rs): `<entry>.json`, or files in a folder named after the entry
+     let mut converted: BTreeMap<usize, Vec<(String, PathBuf)>> = BTreeMap::new();
+@@ -242,10 +266,17 @@ fn rebuild(ctx: &Ctx, a: &Archive, files: Vec<(Vec<String>, PathBuf)>, out: Opti
+             Some((j, i)) if j < parts.len() && a.is_archive(&a.entries[i]) => nested.entry(i).or_default().push((parts[j..].to_vec(), file)),
+             Some((j, i)) if j == parts.len() => {
+                 let e = &a.entries[i];
+-                let bytes = read(&file)?;
+-                check_raw(ctx, a, e, &bytes, &path, r);
++                let mut bytes = read(&file)?;
++                // a sized resource file (VRES) gives its virtual size, so its physical block may change length
++                let mut given = None;
++                if let Some((v, body)) = sized(&bytes) {
++                    let body = body.to_vec();
++                    bytes = body;
++                    given = Some(v);
++                }
++                check_raw_sized(ctx, a, e, &bytes, given, &path, r);
+                 converted.remove(&i);
+-                raws.insert(i, (path, bytes));
++                raws.insert(i, (path, bytes, given));
+             }
+             Some((j, i)) => converted.entry(i).or_default().push((parts[j..].join("/"), file)),
+             None => {
+@@ -271,7 +302,11 @@ fn rebuild(ctx: &Ctx, a: &Archive, files: Vec<(Vec<String>, PathBuf)>, out: Opti
+         let e = &a.entries[i];
+         let name = ctx.name(e);
+         let base = match raws.remove(&i) {
+-            Some((_, bytes)) => bytes,
++            Some((path, _, Some(_))) => {
++                r.errors.push(format!("{path}: a sized resource file (VRES) with converted files for the same entry after it: give one or the other"));
++                continue;
++            }
++            Some((_, bytes, None)) => bytes,
+             None => a.read(&ctx.exe, e)?,
+         };
+         match unconvert::entry(&ctx.plugins, ctx.exe.platform, &base, &name, e.virt, &files) {
+@@ -288,14 +323,14 @@ fn rebuild(ctx: &Ctx, a: &Archive, files: Vec<(Vec<String>, PathBuf)>, out: Opti
+             Err(err) => r.errors.push(format!("{}/{name}: {err:#}", a.label)),
+         }
+     }
+-    for (i, (path, bytes)) in raws {
++    for (i, (path, bytes, given)) in raws {
+         let e = &a.entries[i];
+         // the nested rebuild below is built from the game's archive and would win over this file whatever the mod order
+         if nested.contains_key(&i) {
+             r.errors.push(format!("{path}: a whole file for an archive that other files go into: give the archive or the files inside it, not both"));
+             continue;
+         }
+-        changes.push((path, write::Change { virt: None, name: e.name, hash32: e.hash32, ty: e.ty, bytes, raw: e.ty == Some(0) || r.stored }));
++        changes.push((path, write::Change { virt: given, name: e.name, hash32: e.hash32, ty: e.ty, bytes, raw: e.ty == Some(0) || r.stored }));
+     }
+     let mut n = changes.len();
+     for (i, files) in nested {
+@@ -598,6 +633,27 @@ pub(crate) mod tests {
+ 
+     /// A file for a nested archive must be an archive whose table of contents holds, as `verify`
+     /// checks it: a cut-off one is refused, the archive as it was is not.
++    /// A sized resource file gives its virtual size when its header and its length agree, and nothing else.
++    #[test]
++    fn a_sized_resource_file_says_where_its_virtual_block_ends() {
++        let file = |v: u32, p: u32, body: usize| {
++            let mut b = b"VRES".to_vec();
++            for w in [1, v, p] {
++                b.extend_from_slice(&w.to_le_bytes());
++            }
++            b.extend(std::iter::repeat(7u8).take(body));
++            b
++        };
++        let good = file(0x40, 0x30, 0x70);
++        assert_eq!(sized(&good), Some((0x40, &good[16..])));
++        assert_eq!(sized(&file(0x40, 0x30, 0x60)), None); // a length that does not agree
++        let mut v2 = good.clone();
++        v2[4] = 2;
++        assert_eq!(sized(&v2), None); // an unknown version
++        assert_eq!(sized(b"VRES"), None);
++        assert_eq!(sized(&[0u8; 0x80]), None); // a resource as `cat` writes it
++    }
++
+     #[test]
+     fn a_cut_off_archive_for_a_nested_one_is_refused() {
+         let ctx = ctx();
+diff --git a/tools/modloader/vicerpf_mods.cpp b/tools/modloader/vicerpf_mods.cpp
+index a7058c6..21d7bca 100644
+--- a/tools/modloader/vicerpf_mods.cpp
++++ b/tools/modloader/vicerpf_mods.cpp
+@@ -18,6 +18,7 @@
+ #include <algorithm>
+ #include <atomic>
+ #include <cstdio>
++#include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+ #include <cwctype>
+@@ -260,29 +261,86 @@ std::vector<std::wstring> splitArgs(const std::wstring& line) {
+     return out;
+ }
+ 
++// A copy of the executable at PATH laid out as the loader would map it (headers, then each section's raw
++// bytes at its RVA), in memory of our own; null when it can't be read. Plain file reads: this runs inside a
++// DLL load notification, where LoadLibrary (used here before) must not be called. Under VODKA it crashed
++// some launches there (an access violation before the title started), so the loader isn't asked to map it.
++uint8_t* readImageCopy(const wchar_t* path, size_t* sizeOut) {
++    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
++                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
++    if (f == INVALID_HANDLE_VALUE) return nullptr;
++    LARGE_INTEGER fsize{};
++    std::vector<uint8_t> head(0x1000);
++    uint8_t* img = nullptr;
++    auto readAt = [&](uint64_t off, void* to, DWORD n) {
++        LARGE_INTEGER at;
++        at.QuadPart = static_cast<LONGLONG>(off);
++        DWORD r = 0;
++        return SetFilePointerEx(f, at, nullptr, FILE_BEGIN) && ReadFile(f, to, n, &r, nullptr) && r == n;
++    };
++    if (GetFileSizeEx(f, &fsize) && fsize.QuadPart >= 0x1000 && readAt(0, head.data(), 0x1000)) {
++        auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(head.data());
++        DWORD lfanew = dos->e_magic == IMAGE_DOS_SIGNATURE ? static_cast<DWORD>(dos->e_lfanew) : 0;
++        if (lfanew && lfanew + sizeof(IMAGE_NT_HEADERS64) <= 0x1000) {
++            auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(head.data() + lfanew);
++            DWORD sizeImg = nt->OptionalHeader.SizeOfImage, sizeHdr = nt->OptionalHeader.SizeOfHeaders;
++            WORD nsec = nt->FileHeader.NumberOfSections;
++            size_t secAt = lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt->FileHeader.SizeOfOptionalHeader;
++            if (nt->Signature == IMAGE_NT_SIGNATURE && sizeImg && sizeHdr <= sizeImg && secAt + nsec * sizeof(IMAGE_SECTION_HEADER) <= 0x1000)
++                img = static_cast<uint8_t*>(VirtualAlloc(nullptr, sizeImg, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
++            bool ok = img && readAt(0, img, (std::min)(sizeHdr, static_cast<DWORD>((std::min<LONGLONG>)(fsize.QuadPart, sizeHdr))));
++            auto sec = reinterpret_cast<const IMAGE_SECTION_HEADER*>(head.data() + secAt);
++            for (WORD i = 0; ok && i < nsec; i++) {
++                DWORD n = (std::min)(sec[i].SizeOfRawData, sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData);
++                if (!n || !sec[i].PointerToRawData) continue;
++                if (uint64_t(sec[i].VirtualAddress) + n > sizeImg || uint64_t(sec[i].PointerToRawData) + n > uint64_t(fsize.QuadPart)) { ok = false; break; }
++                ok = readAt(sec[i].PointerToRawData, img + sec[i].VirtualAddress, n);
++            }
++            if (!ok && img) { VirtualFree(img, 0, MEM_RELEASE); img = nullptr; }
++            if (img) *sizeOut = sizeImg;
++        }
++    }
++    CloseHandle(f);
++    return img;
++}
++
++// The entry point, the import slots and the signature switch of the image laid out at HDR; false when reading
++// it faulted (the values found so far are kept).
++bool scanLayout(const uint8_t* hdr) {
++    __try {
++        auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(hdr + reinterpret_cast<const IMAGE_DOS_HEADER*>(hdr)->e_lfanew);
++        g_entryRva = nt->OptionalHeader.AddressOfEntryPoint;
++        g_slotW = importSlot(hdr, "CreateFileW");
++        g_slot2 = importSlot(hdr, "CreateFile2");
++        g_sigRva = findCode(hdr, kSigCheck, sizeof kSigCheck);
++        return true;
++    } __except (EXCEPTION_EXECUTE_HANDLER) {
++        return false;
++    }
++}
++
+ void readLayout(const uint8_t* mapped) {
+     std::wstring line = processCommandLine();
+     logf(L"command line: %s", line.c_str());
+     std::vector<std::wstring> args = splitArgs(line);
+     const uint8_t* hdr = mapped;
+-    HMODULE orig = nullptr;
++    uint8_t* copy = nullptr;
+     // the title's executable: an argument after the program's own that names an existing .exe
+-    for (size_t i = 1; i < args.size() && !orig; i++) {
++    for (size_t i = 1; i < args.size() && !copy; i++) {
+         const std::wstring& a = args[i];
+         if (a.size() > 4 && _wcsicmp(a.c_str() + a.size() - 4, L".exe") == 0 && GetFileAttributesW(a.c_str()) != INVALID_FILE_ATTRIBUTES) {
+-            orig = LoadLibraryExW(a.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+-            logf(L"original executable %s: %s", a.c_str(), orig ? L"mapped" : L"NOT mapped");
+-            if (orig) hdr = reinterpret_cast<const uint8_t*>(reinterpret_cast<uintptr_t>(orig) & ~uintptr_t(3));
++            size_t size = 0;
++            copy = readImageCopy(a.c_str(), &size);
++            logf(L"original executable %s: %s", a.c_str(), copy ? L"read" : L"NOT read");
++            if (copy) hdr = copy;
+         }
+     }
+-    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(hdr + reinterpret_cast<const IMAGE_DOS_HEADER*>(hdr)->e_lfanew);
+-    g_entryRva = nt->OptionalHeader.AddressOfEntryPoint;
+-    g_slotW = importSlot(hdr, "CreateFileW");
+-    g_slot2 = importSlot(hdr, "CreateFile2");
++    bool ok = scanLayout(hdr);
++    if (!ok) logf(L"reading the executable's layout faulted");
+     logf(L"entry RVA 0x%X, CreateFileW slot 0x%X, CreateFile2 slot 0x%X", g_entryRva, g_slotW, g_slot2);
+-    g_sigRva = findCode(hdr, kSigCheck, sizeof kSigCheck);
+     logf(L"archive signature switch RVA 0x%X", g_sigRva);
+-    if (orig) FreeLibrary(orig);
++    if (!ok) g_entryRva = 0;  // nothing is hooked: the game runs on its own archives
++    if (copy) VirtualFree(copy, 0, MEM_RELEASE);
+ }
+ 
+ // The archive signature check. Mounting an archive runs `check = !(device->flags & 1)` and, when set,

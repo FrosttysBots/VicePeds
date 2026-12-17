@@ -1,0 +1,21 @@
+[package]
+name = "custom-characters"
+version = "1.0.0"
+edition = "2021"
+description = "Puts the .character files of mods/Custom Characters into the game's archives before GTA VI starts"
+
+[[bin]]
+name = "CustomCharacters"
+path = "src/main.rs"
+
+[dependencies]
+# vicerpf with patches/vicerpf-carve.patch (tools/build.ps1 gets it)
+vicerpf-core = { path = "../../../external/vicerpf-carve/core" }
+anyhow = "1"
+serde_json = "1"
+sha2 = "0.10.9"
+
+[profile.release]
+opt-level = 3
+
+[workspace]

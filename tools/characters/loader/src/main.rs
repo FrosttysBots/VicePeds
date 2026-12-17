@@ -1,0 +1,338 @@
+//! Loads the .character files of mods\Custom Characters into GTA VI. CustomCharacters.dll runs it before the game starts:
+//!   CustomCharacters load --mods <VODKA's mods folder> [--game <game folder>]
+//!   CustomCharacters check --game <game folder> <file.character> ...
+//! It writes two files, mods\rpf\common.rpf and mods\rpf\data\ttdb\ui\platform.ttpf: the game's own (or another mod's)
+//! with the characters added. Nothing happens when nothing changed since the last time. Another mod's file at one of
+//! those places is kept in loader\base and built on, and goes back when the folder is empty. Whatever goes wrong, the
+//! game starts as it would without characters.
+mod character;
+mod psin;
+mod store;
+
+use anyhow::{bail, ensure, Context, Result};
+use character::Character;
+use serde_json::{json, Value};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use vicerpf_core::exe::Exe;
+use vicerpf_core::hash::{joaat, name64};
+use vicerpf_core::rpf::Archive;
+use vicerpf_core::write::{self, Change};
+
+const VERSION: &str = "1.0.0";
+const LIKE: &str = "cs_lance_the_dancer"; // whose place in the lists a new person's is a copy of
+const LIKE_OUTFIT: u32 = 0x56E2_1FF9;
+const PIECE: &str = "player_story000_01_pantswork_mr1_000_regular_mw_long_full";
+const COLOUR: u64 = 0x120d_713e_5b4b_c26b;
+const NORMAL: u64 = 0xf912_ffb0_fec5_ccd3;
+const MOST: usize = 500; // the game has room for 3,500 people and 2,714 of its own
+const COMMON: &str = "common.rpf";
+const STORE: &str = "data/ttdb/ui/platform.ttpf";
+const FILES: [&str; 2] = [COMMON, STORE];
+const ERROR_ATTEMPTS: u32 = 10;
+
+struct Place { mods: PathBuf, folder: PathBuf, loader: PathBuf, game: PathBuf }
+impl Place {
+    fn out(&self, rel: &str) -> PathBuf { self.mods.join("rpf").join(rel) }
+    fn base(&self, rel: &str) -> PathBuf { self.loader.join("base").join(rel) }
+    fn state(&self) -> Value { std::fs::read(self.loader.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null) }
+    /// The file to build on: another mod's, else the game's.
+    fn under(&self, rel: &str) -> PathBuf { let b = self.base(rel); if b.is_file() { b } else { self.game.join(rel) } }
+}
+
+/// A file's size and time, which tell it from another one.
+fn mark(p: &Path) -> Value {
+    let Ok(m) = std::fs::metadata(p) else { return Value::Null };
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
+    json!([m.len(), t])
+}
+
+fn find_game(line: &str) -> Option<PathBuf> {
+    let is = |p: &Path| p.join("game_scarlett_master.exe").is_file() && p.join(COMMON).is_file();
+    let (mut args, mut cur, mut quoted) = (Vec::new(), String::new(), false);
+    for c in line.chars().chain([' ']) {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' | '\t' if !quoted => args.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    for a in &args {
+        let a = a.split_once('=').filter(|(k, _)| k.starts_with("--")).map_or(a.as_str(), |x| x.1);
+        let p = Path::new(a);
+        if a.len() > 3 { if let Some(g) = p.ancestors().take(3).find(|p| p.is_absolute() && is(p)) { return Some(g.into()) } }
+    }
+    // where VODKA's launcher starts the game from
+    let conf = std::fs::read(Path::new(&std::env::var_os("APPDATA")?).join("app.skuza.vodka/launcher-config.json")).ok()?;
+    let p = PathBuf::from(serde_json::from_slice::<Value>(&conf).ok()?["paths"]["gameDir"].as_str()?);
+    is(&p).then_some(p)
+}
+
+/// Opens an archive in memory: the library keeps a file it opens by name mapped, and Windows doesn't replace such a file.
+fn open(exe: &Exe, p: &Path) -> Result<Archive> {
+    let b = std::fs::read(p).with_context(|| format!("reading {}", p.display()))?;
+    let n = b.len() as u64;
+    Archive::open_source(exe, std::sync::Arc::new(character::Memory(b)), p, 0, n, p.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+fn has(exe: &Exe, a: &Archive, name: &str) -> bool { find(exe, a, name).is_ok() }
+fn find<'a>(exe: &Exe, a: &'a Archive, name: &str) -> Result<&'a vicerpf_core::rpf::Entry> {
+    let (h, ty, _) = write::naming(exe, name);
+    a.entries.iter().find(|e| e.name == h && e.ty == ty).with_context(|| format!("{} has no {name}", a.label))
+}
+fn cat(exe: &Exe, a: &Archive, name: &str) -> Result<Vec<u8>> { a.read(exe, find(exe, a, name)?) }
+
+/// Whether the file at mods\rpf\REL is one of ours, whatever its time says.
+fn is_ours(exe: &Exe, at: &Place, rel: &str, state: &Value, names: &[u64]) -> bool {
+    let p = at.out(rel);
+    if state["ours"][rel].is_array() && state["ours"][rel] == mark(&p) { return true }
+    if rel == COMMON { return open(exe, &p).is_ok_and(|a| has(exe, &a, "data/csw/csw_kitped.zmt")) }
+    let known: Vec<u64> = state["images"].as_array().into_iter().flatten().filter_map(Value::as_u64).chain(names.iter().copied()).collect();
+    std::fs::read(&p).ok().and_then(|b| store::names(&b).ok()).is_some_and(|v| v.iter().any(|x| known.contains(x)))
+}
+
+fn rename(from: &Path, to: &Path) -> Result<()> {
+    if let Some(d) = to.parent() { std::fs::create_dir_all(d)? }
+    let mut left = ERROR_ATTEMPTS; // a virus scanner may hold a file that was just written
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(_) if left > 0 => { left -= 1; std::thread::sleep(std::time::Duration::from_millis(100)) }
+            Err(e) => return Err(e).with_context(|| format!("putting {} in place (is the game open?)", to.display())),
+        }
+    }
+}
+fn remove(p: &Path) -> Result<()> {
+    if p.is_file() { std::fs::remove_file(p).with_context(|| format!("removing {} (is the game open?)", p.display()))? }
+    Ok(())
+}
+
+/// Adds ITEMS [(file, type)] to a list of files the game loads, after the one named AFTER.
+fn insert(text: &mut String, after: &str, items: &[(String, &str)]) -> Result<()> {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let key = format!("<filename>{after}</filename>");
+    ensure!(text.matches(&key).count() == 1, "{after} isn't where it's expected in the game's lists");
+    let from = text.find(&key).unwrap();
+    let end = from + text[from..].find("</Item>").context("the game's lists aren't as expected")? + "</Item>".len();
+    let mut add = String::new();
+    for (f, ty) in items {
+        write!(add, "{nl}    <Item>{nl}      <filename>{f}</filename>{nl}").unwrap();
+        if !ty.is_empty() { write!(add, "      <fileType>{ty}</fileType>{nl}").unwrap() }
+        write!(add, "      <flags>Persistent</flags>{nl}    </Item>").unwrap();
+    }
+    text.insert_str(end, &add);
+    Ok(())
+}
+
+/// Builds the two files for LIST below TO.
+fn build(exe: &Exe, at: &Place, list: &[Character], to: &Path) -> Result<()> {
+    // the game's lists of people and outfits as they are now (the importer's Jason changes the archive they are in)
+    let game = Archive::open(exe, &at.game.join("packs.rpf"))?;
+    let modded = at.out("packs.rpf");
+    let now = Archive::open(exe, &if modded.is_file() { modded } else { at.game.join("packs.rpf") })?;
+    let mut outfits = cat(exe, &now, "packs/base/data/kitped_definitions.zmt")?;
+    let people = cat(exe, &now, "packs/base/data/metapeds.zmt")?;
+    for c in list { psin::add_outfits(&mut outfits, &c.ped(), LIKE, LIKE_OUTFIT, c.outfit_id())? }
+    psin::finish(&mut outfits)?;
+    let people = psin::new_people(&people, LIKE, &list.iter().map(|c| (c.ped(), c.body_name())).collect::<Vec<_>>())?;
+    let pieces = psin::pieces(&cat(exe, &game, "packs/base/models/metapeds_player.zmt")?, PIECE, &list.iter().map(Character::piece).collect::<Vec<_>>())?;
+    let images = psin::images(&cat(exe, &game, "packs/base/models/metaped_textures_g.zmt")?, COLOUR, NORMAL,
+        &list.iter().map(|c| (c.colour_name(), c.normal_name(), c.mean)).collect::<Vec<_>>())?;
+
+    let under = open(exe, &at.under(COMMON))?;
+    let text = |name: &str| -> Result<String> { Ok(String::from_utf8(cat(exe, &under, name)?)?) };
+    let (core, files) = ("changesets/ccs_core_metaped.meta", "changesets/ccs_core_metaped_nonrpf.meta");
+    let (mut core_text, mut files_text) = (text(core)?, text(files)?);
+    let ours = |c: &Character, what: &str| format!("data/csw/csw_{}_{what}.rpf", c.id);
+    let rpf = |c: &Character, what: &str| (format!("common:/{}", ours(c, what)), "");
+    let archives: Vec<_> = list.iter().map(|c| rpf(c, "outfit")).chain(list.iter().flat_map(|c| [rpf(c, "model"), rpf(c, "body")])).collect();
+    insert(&mut core_text, "platform:/packs/base/data/character_kits_streamed.rpf", &archives)?;
+    let (was, is) = ("<filename>$(target)/packs/base/data/kitped_definitions</filename>", "<filename>common:/data/csw/csw_kitped</filename>");
+    ensure!(files_text.matches(was).count() == 1, "another mod already replaces the game's outfit list");
+    files_text = files_text.replace(was, is);
+    insert(&mut files_text, "$(target)/packs/base/data/metapeds", &[("common:/data/csw/csw_metapeds".into(), "PED_METADATA_FILE")])?;
+    insert(&mut files_text, "$(target)/packs/base/models/metapeds_player",
+        &[("common:/data/csw/csw_models".into(), "METAPED_ASSETS"), ("common:/data/csw/csw_images".into(), "METAPED_ASSETS")])?;
+
+    let mut new: Vec<(String, Vec<u8>)> = vec![(core.into(), core_text.into_bytes()), (files.into(), files_text.into_bytes()),
+        ("data/csw/csw_kitped.zmt".into(), outfits), ("data/csw/csw_metapeds.zmt".into(), people),
+        ("data/csw/csw_models.zmt".into(), pieces), ("data/csw/csw_images.zmt".into(), images)];
+    for c in list { for (what, d) in [("outfit", &c.outfit), ("model", &c.model), ("body", &c.body)] { new.push((ours(c, what), d.clone())) } }
+    let changes = new.iter().map(|(name, d)| {
+        let (h, ty, hash32) = write::naming(exe, name);
+        Change { virt: None, name: h, hash32, ty, bytes: d.clone(), raw: ty == Some(0) }
+    }).collect();
+    let out = to.join(COMMON);
+    std::fs::create_dir_all(to.join(STORE).parent().unwrap())?;
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&out)?);
+    write::rebuild(exe, &under, changes, &mut f)?;
+    f.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    let back = open(exe, &out)?;
+    for (name, d) in &new { ensure!(cat(exe, &back, name)? == *d, "{name} reads back differently") }
+    ensure!(back.entries.len() == under.entries.len() + new.len() - 2, "files are missing from what was written");
+
+    let adds: Vec<_> = list.iter().flat_map(|c| [(name64(&c.colour_name()), &c.colour), (name64(&c.normal_name()), &c.normal)]).collect();
+    let store = store::grow(&std::fs::read(at.under(STORE))?, &adds)?;
+    std::fs::write(to.join(STORE), &store)?;
+    let back = store::names(&std::fs::read(to.join(STORE))?)?;
+    ensure!(adds.iter().all(|(k, _)| back.contains(k)), "images are missing from what was written");
+    Ok(())
+}
+
+fn read_all(exe: &Exe, files: &[PathBuf], bad: &mut Vec<(String, String)>) -> Vec<Character> {
+    let mut list: Vec<Character> = Vec::new();
+    for p in files {
+        let file = p.file_name().unwrap().to_string_lossy().into_owned();
+        // a damaged file may trip a check deep in the archive code: that skips the file, no more
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| character::read(exe, p))).unwrap_or_else(|_| bail_read());
+        match got {
+            Ok(c) => {
+                let same = list.iter().find(|o| o.id == c.id || joaat(&o.ped()) == joaat(&c.ped()) || o.body_name() == c.body_name());
+                if let Some(o) = same { bad.push((file, format!("it's the same character as {}", o.file))) }
+                else if list.len() == MOST { bad.push((file, format!("there is room for {MOST} characters"))) }
+                else { list.push(c) }
+            }
+            Err(e) => bad.push((file, format!("{e:#}"))),
+        }
+    }
+    list
+}
+fn bail_read() -> Result<Character> { bail!("it is damaged") }
+
+/// What the menu reads: a line per character (key, height, name, file), and one per file left out ("!", file, why).
+fn write_list(at: &Place, list: &[Character], bad: &[(String, String)], fault: &str) -> Result<()> {
+    let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
+    let mut s = String::new();
+    for c in list { writeln!(s, "{:016x}\t{:.2}\t{}\t{}", name64(&c.ped()), c.height, clean(&c.name), clean(&c.file))? }
+    for (f, why) in bad { writeln!(s, "!\t{}\t{}", clean(f), clean(why))? }
+    if !fault.is_empty() { writeln!(s, "!\t\t{}", clean(fault))? }
+    std::fs::write(at.loader.join("list.txt"), s)?;
+    Ok(())
+}
+
+/// Takes our files out again, as far as the record knows them, and puts another mod's back.
+fn withdraw(at: &Place) -> Result<()> {
+    let state = at.state();
+    for rel in FILES {
+        if state["ours"][rel].is_array() && state["ours"][rel] == mark(&at.out(rel)) { remove(&at.out(rel))? }
+        if at.base(rel).is_file() && !at.out(rel).exists() { rename(&at.base(rel), &at.out(rel))? }
+    }
+    Ok(())
+}
+
+fn load(at: &Place, log: &mut String) -> Result<()> {
+    let started = std::time::Instant::now();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&at.folder)?.flatten().map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("character"))).collect();
+    files.sort_by_key(|p| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase());
+    let off = at.loader.join("off.txt").is_file();
+    if off { files.clear() }
+    let mine: Vec<Value> = files.iter().map(|p| json!([p.file_name().unwrap().to_string_lossy(), mark(p)])).collect();
+    let theirs = ["common.rpf", "packs.rpf", STORE, "game_scarlett_master.exe"].map(|f| mark(&at.game.join(f)));
+    let now = json!([VERSION, mine, theirs, mark(&at.out("packs.rpf"))]);
+    let record = at.loader.join("state.json");
+    let state = at.state();
+    let places = || FILES.map(|f| (f, mark(&at.out(f)))).into_iter().collect::<std::collections::BTreeMap<_, _>>();
+    if state["for"] == now && state["places"] == json!(places()) {
+        writeln!(log, "nothing changed since the last start (characters: {})", state["count"])?;
+        return Ok(());
+    }
+    if files.is_empty() && state.is_null() {
+        write_list(at, &[], &[], "")?;
+        writeln!(log, "no characters")?;
+        return Ok(());
+    }
+    let exe = Exe::load(&at.game.join("game_scarlett_master.exe"))?;
+    let mut bad = Vec::new();
+    let mut list = read_all(&exe, &files, &mut bad);
+    let names: Vec<u64> = list.iter().flat_map(|c| [name64(&c.colour_name()), name64(&c.normal_name())]).collect();
+
+    // another mod's files: kept, and built on
+    for rel in FILES {
+        if at.out(rel).is_file() && !is_ours(&exe, at, rel, &state, &names) && !list.is_empty() {
+            writeln!(log, "{rel} is another mod's: kept in loader\\base and built on")?;
+            rename(&at.out(rel), &at.base(rel))?;
+        }
+    }
+    let temp = at.loader.join("new");
+    let _ = std::fs::remove_dir_all(&temp);
+    let mut fault = String::new();
+    if !list.is_empty() {
+        std::fs::create_dir_all(&temp)?;
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&exe, at, &list, &temp))).unwrap_or_else(|_| bail!("the game's files aren't as expected"));
+        if let Err(e) = done {
+            fault = format!("No character was loaded: {e:#}");
+            writeln!(log, "{fault}")?;
+            list.clear();
+        }
+    }
+    // the lists first: without them the rest is never looked at, so a stop half way leaves a game that starts
+    for rel in FILES { if is_ours(&exe, at, rel, &state, &names) { remove(&at.out(rel))? } }
+    let mut ours = serde_json::Map::new();
+    if list.is_empty() {
+        for rel in FILES { if at.base(rel).is_file() && !at.out(rel).exists() { rename(&at.base(rel), &at.out(rel))? } }
+    } else {
+        for rel in [STORE, COMMON] {
+            rename(&temp.join(rel), &at.out(rel))?;
+            ours.insert(rel.into(), mark(&at.out(rel)));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&temp);
+    write_list(at, &list, &bad, &fault)?;
+    for c in &list { writeln!(log, "loaded {} ({}, {:.2} m) from {}", c.name, c.ped(), c.height, c.file)? }
+    for (f, why) in &bad { writeln!(log, "left out {f}: {why}")? }
+    // after a fault it is tried again at the next start
+    let s = json!({ "for": if fault.is_empty() { now } else { Value::Null }, "places": places(), "ours": ours, "count": list.len(),
+        "images": if list.is_empty() { state["images"].clone() } else { json!(names) } });
+    std::fs::write(&record, serde_json::to_vec_pretty(&s)?)?;
+    writeln!(log, "{}{} character{}, {:.1} s", if off { "switched off: " } else { "" }, list.len(), if list.len() == 1 { "" } else { "s" }, started.elapsed().as_secs_f32())?;
+    Ok(())
+}
+
+fn run() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    let line = std::env::var("CUSTOMCHARACTERS_LINE").unwrap_or_default();
+    let game = opt("--game").map(PathBuf::from).or_else(|| find_game(&line)).context("the game folder wasn't found")?;
+    match args.first().map(String::as_str) {
+        Some("check") => {
+            let exe = Exe::load(&game.join("game_scarlett_master.exe"))?;
+            let files: Vec<PathBuf> = args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".character")).map(PathBuf::from).collect();
+            let mut bad = Vec::new();
+            for c in read_all(&exe, &files, &mut bad) { println!("{}: {} ({}, {:.2} m), key {:016x}", c.file, c.name, c.ped(), c.height, name64(&c.ped())) }
+            for (f, why) in &bad { println!("{f}: {why}") }
+            ensure!(bad.is_empty() && !files.is_empty(), "{} of {} files can't be loaded", bad.len(), files.len());
+            Ok(())
+        }
+        Some("load") => {
+            let mods = PathBuf::from(opt("--mods").context("--mods is missing")?);
+            let folder = mods.join("Custom Characters");
+            let at = Place { loader: folder.join("loader"), mods, folder, game };
+            std::fs::create_dir_all(&at.loader)?;
+            // one at a time: the file is held open for this program alone
+            let mut o = std::fs::OpenOptions::new();
+            o.create(true).write(true).truncate(false);
+            #[cfg(windows)]
+            std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 0);
+            let _lock = o.open(at.loader.join("lock")).context("another start of the game is still loading characters")?;
+            let mut log = format!("CustomCharacters {VERSION}, game at {}\r\n", at.game.display());
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load(&at, &mut log))).unwrap_or_else(|_| bail!("it stopped without a reason"));
+            if let Err(e) = &r {
+                let _ = writeln!(log, "stopped: {e:#}");
+                if let Err(e) = withdraw(&at) { let _ = writeln!(log, "and the files of the last time are still there: {e:#}"); }
+                let _ = write_list(&at, &[], &[], &format!("Loading stopped: {e:#}"));
+            }
+            print!("{log}");
+            std::fs::write(at.loader.join("log.txt"), log)?;
+            r
+        }
+        _ => bail!("usage: CustomCharacters load --mods <folder> [--game <folder>] | check [--game <folder>] <file.character> ..."),
+    }
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {})); // reported as the file's or the run's fault instead
+    if let Err(e) = run() {
+        eprintln!("{e:#}");
+        std::process::exit(1);
+    }
+}

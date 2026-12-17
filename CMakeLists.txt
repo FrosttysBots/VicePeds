@@ -1,0 +1,95 @@
+cmake_minimum_required(VERSION 3.21)
+project(VicePeds CXX RC)
+
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "ViceHook plugins are x64 only")
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")  # no VC++ redist needed
+
+# The SDK folder of a ViceHook release (inc/ and lib/). By default the one in ViceHook's plugin template.
+set(VICEHOOK_SDK "${CMAKE_SOURCE_DIR}/external/vicehook/template/SDK" CACHE PATH "ViceHook SDK folder (inc/ and lib/)")
+if(NOT EXISTS "${VICEHOOK_SDK}/lib/ViceHook.lib")
+  message(FATAL_ERROR "No ViceHook SDK at ${VICEHOOK_SDK}: git clone https://github.com/0x000NULL/vicehook external/vicehook")
+endif()
+
+add_library(VicePeds SHARED
+  plugin/src/main.cpp
+  plugin/src/swap.cpp
+  plugin/src/preview.cpp
+  plugin/src/follow.cpp
+  plugin/src/movement.cpp
+  plugin/src/clearance.cpp
+  plugin/src/probe.cpp
+  plugin/src/custom.cpp
+  plugin/src/people.cpp
+  plugin/src/welcome.cpp
+  plugin/src/style.cpp
+  plugin/src/art.rc)
+set_target_properties(VicePeds PROPERTIES SUFFIX ".asi")
+target_include_directories(VicePeds PRIVATE "${VICEHOOK_SDK}/inc")
+target_link_libraries(VicePeds PRIVATE "${VICEHOOK_SDK}/lib/ViceHook.lib")
+target_compile_definitions(VicePeds PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_compile_options(VicePeds PRIVATE /W4 /WX /utf-8)
+
+# Checks the model key hash against every key in the ped list.
+enable_testing()
+add_executable(keytest tests/keytest.cpp)
+target_compile_options(keytest PRIVATE /W4 /WX /utf-8)
+add_test(NAME modelkeys COMMAND keytest)
+
+# Checks the Custom Characters names (average_man.glb -> Average Man).
+add_executable(nametest tests/nametest.cpp plugin/src/custom.cpp)
+target_include_directories(nametest PRIVATE plugin/src)
+target_compile_definitions(nametest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(nametest PRIVATE /W4 /WX /utf-8)
+add_test(NAME customnames COMMAND nametest)
+
+add_executable(cameratest tests/cameratest.cpp)
+target_include_directories(cameratest PRIVATE plugin/src "${VICEHOOK_SDK}/inc")
+target_compile_definitions(cameratest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(cameratest PRIVATE /W4 /WX /utf-8)
+add_test(NAME camera_framing COMMAND cameratest)
+
+# Checks the sums behind walk speed and jump height.
+add_executable(pacetest tests/pacetest.cpp)
+target_include_directories(pacetest PRIVATE plugin/src)
+target_compile_definitions(pacetest PRIVATE NOMINMAX)
+target_compile_options(pacetest PRIVATE /W4 /WX /utf-8)
+add_test(NAME pace COMMAND pacetest)
+
+# mods\CustomCharacters.dll: runs the loader of mods\Custom Characters before the game starts (tools/characters/loader;
+# the program it runs is built there with cargo build --release).
+add_library(CustomCharacters SHARED tools/characters/loader/CustomCharacters.cpp)
+target_compile_definitions(CustomCharacters PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_compile_options(CustomCharacters PRIVATE /W4 /WX /utf-8)
+
+# Drives the built plugin through its menu in a pretend game: a stand-in ViceHook.dll with a small world.
+add_library(fakehook SHARED tests/fakehook/fakehook.cpp)
+set_target_properties(fakehook PROPERTIES OUTPUT_NAME ViceHook RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fakehook/$<CONFIG>"
+  ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fakehook/$<CONFIG>")
+target_include_directories(fakehook PRIVATE "${VICEHOOK_SDK}/inc" tests/fakehook)
+target_compile_definitions(fakehook PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_compile_options(fakehook PRIVATE /utf-8)
+add_executable(menutest tests/fakehook/menutest.cpp)
+set_target_properties(menutest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fakehook/$<CONFIG>")
+target_include_directories(menutest PRIVATE "${VICEHOOK_SDK}/inc" tests/fakehook)
+target_compile_definitions(menutest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(menutest PRIVATE /utf-8)
+target_link_libraries(menutest PRIVATE fakehook)
+add_test(NAME menu COMMAND menutest $<TARGET_FILE:VicePeds>)
+add_test(NAME preview COMMAND menutest $<TARGET_FILE:VicePeds> preview)
+
+# Pictures of the menu without the game: menushot drives the plugin in the pretend game and writes down what it draws,
+# overlaypaint paints that with ViceHook's own overlay code. tests/menushot.sh runs both.
+add_executable(menushot tests/fakehook/menushot.cpp)
+set_target_properties(menushot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fakehook/$<CONFIG>")
+target_include_directories(menushot PRIVATE "${VICEHOOK_SDK}/inc" tests/fakehook)
+target_compile_definitions(menushot PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(menushot PRIVATE fakehook)
+add_executable(overlaypaint tests/overlaypaint.cpp)
+target_include_directories(overlaypaint PRIVATE external/vicehook/src "${VICEHOOK_SDK}/inc")
+target_compile_definitions(overlaypaint PRIVATE NOMINMAX _WIN32_WINNT=0x0A00)
+target_compile_options(overlaypaint PRIVATE /EHa /utf-8)

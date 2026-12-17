@@ -1,0 +1,358 @@
+# Cutscene (cs_) character models, typed from SixNG's character list (2026-12-14), with menu labels.
+# One per line: model name <TAB> label. gen_peds.py adds them to the Story characters group, skipping any
+# already there. Left out on purpose: cs_jason and cs_lucia (the Leads group has them), cs_null (an empty
+# placeholder) and the hc_cs_ models (their difference from cs_ is unknown).
+cs_abe_gonzales	Abe Gonzales
+cs_abel	Abel
+cs_alex	Alex
+cs_ali	Ali
+cs_alicia	Alicia
+cs_anchor_bartender	Anchor Bartender
+cs_andrea	Andrea
+cs_andres	Andres
+cs_andres_deleon	Andres DeLeon
+cs_andrew_node	Andrew Node
+cs_andy	Andy
+cs_annabelle	Annabelle
+cs_artim	Artim
+cs_asher	Asher
+cs_asher_billysgang	Asher (Billy's Gang)
+cs_aussie	Aussie
+cs_baelux	Bae-Luxe
+cs_bailey	Bailey
+cs_bailey_moore	Bailey Moore
+cs_bar_aviator1	Bar Aviator 1
+cs_bar_aviator2	Bar Aviator 2
+cs_bar_aviator4	Bar Aviator 4
+cs_beau_carson	Beau Carson
+cs_beefslap	Beefslap
+cs_beelzebub	Beelzebub
+cs_benedict_halifax	Benedict Halifax
+cs_benicio_banda	Benicio Banda
+cs_bert	Bert
+cs_bianca_celestino	Bianca Celestino
+cs_big_mike	Big Mike
+cs_billy	Billy
+cs_bj	BJ
+cs_blair	Blair
+cs_bledar	Bledar
+cs_bones	Bones
+cs_boobie_driver	Boobie Driver
+cs_boobie_ike	Boobie Ike
+cs_bret_vogel	Bret Vogel
+cs_brian_bradley	Brian Bradley
+cs_brian_heder	Brian Heder
+cs_briana	Briana
+cs_buck_wilder	Buck Wilder
+cs_bud	Bud
+cs_buddy_krever	Buddy Krever
+cs_burim	Burim
+cs_bush	Bush
+cs_byron_dugal	Byron Dugal
+cs_cal	Cal
+cs_cal_brother_in_law	Cal's Brother-in-Law
+cs_cal_sister	Cal's Sister
+cs_cameron	Cameron
+cs_camila_fuentes	Camila Fuentes
+cs_carter_abbott	Carter Abbott
+cs_cass	Cass
+cs_castro	Castro
+cs_catfish	Catfish
+cs_cecelia_richardson	Cecelia Richardson
+cs_cecilia_richardson	Cecilia Richardson
+cs_cellerica_cassie	Cassie (Cellerica)
+cs_cellerica_jenna	Jenna (Cellerica)
+cs_cellerica_lauren	Lauren (Cellerica)
+cs_cellerica_megan	Megan (Cellerica)
+cs_cellerica_natalie	Natalie (Cellerica)
+cs_cerise	Cerise
+cs_cesar_navarro	Cesar Navarro
+cs_chart_friend	Kyle (Chart Friend)
+cs_chester	Chester
+cs_chester_fuller	Chester Fuller
+cs_chuck	Chuck
+cs_cisco	Cisco
+cs_club_vip_guest	Club VIP Guest
+cs_connie	Connie
+cs_cordite_brown	Cordite Brown
+cs_courtney	Courtney
+cs_courtney_maypole	Courtney Maypole
+cs_cousin_00	Cousin 1
+cs_cousin_01	Cousin 2
+cs_cousin_02	Cousin 3
+cs_cryptonut	Cryptonut
+cs_cullen	Cullen
+cs_danny	Danny
+cs_dante_fresh	Dante Fresh
+cs_dardan	Dardan
+cs_darianna	Darianna
+cs_dave	Dave
+cs_dealergoon_joe	Joe (Dealer Goon)
+cs_dealergoon_milton	Milton (Dealer Goon)
+cs_debora	Debora
+cs_delights_bartender	Delights Bartender
+cs_delights_bouncer	Delights Bouncer
+cs_dick_pic	Dick Pic
+cs_diego_lamora	Santiago (Diego Lamora)
+cs_dj_liquid_wilson	DJ Liquid Wilson
+cs_dj_pretzel	DJ Pretzel
+cs_dj_sj_manager	DJ SJ Manager
+cs_dj_tipdollaz	DJ TipDollaz
+cs_dodo_steve	Dodo Steve
+cs_donatello	Donatello
+cs_donatello_assistant	Donatello's Assistant
+cs_donatello_lambrini	Donatello Lambrini
+cs_donnie	Donnie
+cs_dook	Dook
+cs_dorean	Dorean
+cs_douche	Douche
+cs_doug	Doug
+cs_dr_bill	Dr. Bill
+cs_dr_merle	Dr. Merle
+cs_dr_ray_dangelo	Dr. Ray D'Angelo
+cs_drequan	Dre'Quan
+cs_dumpster	Dumpster
+cs_dunk	Dunk
+cs_dwnply	DWNPLY
+cs_dylan	Dylan
+cs_dylan_mac	Dylan Mac
+cs_ej_billysgang	EJ (Billy's Gang)
+cs_elonzo	Elonzo
+cs_emelda	Emelda
+cs_emilio_rayos	Emilio Rayos
+cs_enrique_romero	Enrique Romero
+cs_erin_henshaw	Erin Henshaw
+cs_erjon	Erjon
+cs_ernesto	Ernesto
+cs_evelyn	Evelyn
+cs_evelyn_andrews	Evelyn Andrews
+cs_fabi	Fabi
+cs_fabien_larouche	Fabien LaRouche
+cs_facetat	Facetat
+cs_farmer_ronny	Farmer Ronny
+cs_farmer_wendy	Farmer Wendy
+cs_farmm	Farmm
+cs_felipe	Felipe
+cs_felix_the_ten	Felix the Ten
+cs_fire_marshal	Fire Marshal
+cs_firewitch	Firewitch
+cs_florencio	Florencio
+cs_floyd_martin	Floyd Martin
+cs_francisco	Francisco
+cs_francisco_delgado	Francisco Delgado
+cs_frank	Frank
+cs_frankie_delight	Frankie Delight
+cs_freddie	Freddie
+cs_gabriel	Gabriel
+cs_galecki	Galecki
+cs_gator_trainer	Gator Trainer
+cs_ghost	Ghost
+cs_gil_reynolds	Gil Reynolds
+cs_giorgio_gallo	Giorgio Gallo
+cs_gustavo	Gustavo
+cs_gustavo_herrera	Gustavo Herrera
+cs_hamlet_deputy	Hamlet Deputy
+cs_hammerlady	Hammer Lady
+cs_hank	Hank
+cs_hector_bookie	Hector (Bookie)
+cs_herbert_watson	Herbert Watson
+cs_hitman	Hitman
+cs_hollow_earther	Andrew (Hollow Earther)
+cs_homeowner	Homeowner
+cs_hotel_bartender	Hotel Bartender
+cs_hotel_playboy	Andre (Hotel Playboy)
+cs_hotel_widow	Celine (Hotel Widow)
+cs_hotelwoman	Hotel Woman
+cs_ilarus	Ilarus
+cs_iris	Iris
+cs_isabella	Isabella
+cs_jacki	Jacki
+cs_jackson_strap	Jackson Strap
+cs_jada_watts	Jada Watts
+cs_jalen_wang	Jalen Wang
+cs_janet	Janet
+cs_janice	Janice
+cs_jasir	Jasir
+cs_jason_old	Jason (Old)
+cs_jaylah	Jaylah
+cs_jeff	Jeff
+cs_jeremy	Jeremy
+cs_jerry_turner	Jerry Turner
+cs_jess	Jess
+cs_jimmy_de_santa	Jimmy De Santa
+cs_jimmy_speargunguy	Jimmy (Speargun Guy)
+cs_joe_lannuzzi	Joe Lannuzzi
+cs_joey	Joey
+cs_jojo	Jojo
+cs_jordan	Jordan
+cs_jose_bermudez	Jose Bermudez
+cs_judd_beavan	Judd Beavan
+cs_justin_tipman	Justin Tipman
+cs_kai	Kai
+cs_kamal	Kamal
+cs_karim	Karim
+cs_kat	Kat
+cs_kats_kid	Kat's Kid
+cs_kd	KD
+cs_kenny_brewster	Kenny Brewster
+cs_kent	Kent
+cs_kent_paul	Kent Paul
+cs_kenton	Kenton
+cs_kenton_rees	Kenton Rees
+cs_kevin_kueh	Kevin Kueh
+cs_kiara	Kiara
+cs_kordell	Kordell
+cs_kordell_grant	Kordell Grant
+cs_kyle	Kyle
+cs_lance_the_dancer	Lance the Dancer
+cs_lavaughn	Lavaughn
+cs_levi	Levi
+cs_lexy_campbell	Lexy Campbell
+cs_linda	Linda
+cs_liquid_wilson	Liquid Wilson
+cs_little_sal	Little Sal
+cs_liz_jackson	Liz Jackson
+cs_lorena_caminos	Lorena Caminos
+cs_lori	Lori
+cs_lori_heder	Lori Heder
+cs_loz_billysgang	Loz (Billy's Gang)
+cs_lucia_dad	Lucia's Dad
+cs_lucia_old	Lucia (Old)
+cs_lucky_the_dancer	Lucky the Dancer
+cs_luis	Luis
+cs_maleek_rivers	Maleek Rivers
+cs_mam_matthews	Mam Matthews
+cs_mandy	Mandy
+cs_mangrove_hunter	Mangrove Hunter
+cs_manny_muscles	Manny Muscles
+cs_manuel	Manuel
+cs_marco	Marco
+cs_mario_the_dancer	Mario the Dancer
+cs_marissa_tercio	Marissa Tercio
+cs_marta_ruiz	Marta Ruiz
+cs_marv_carpenter	Marv Carpenter
+cs_maryam_ansari	Maryam Ansari
+cs_mattia	Mattia
+cs_mendez	Mendez
+cs_merman	Merman
+cs_mia	Mia
+cs_mia_caminos	Mia Caminos
+cs_mike_jimenez	Mike Jimenez
+cs_mischa	Mischa
+cs_missy	Missy
+cs_mister_mangrove	Mr. Mangrove
+cs_mommy	Mommy
+cs_monalisa	Monalisa
+cs_morris	Morris
+cs_moses_watkins	Moses Watkins
+cs_naked_john	Naked John
+cs_nancy_buchanan	Nancy Buchanan
+cs_nastydimez_baelux	Bae-Luxe (Nasty Dimez)
+cs_nastydimez_roxyrashad	Roxy Rashad (Nasty Dimez)
+cs_nate	Nate
+cs_nate_bozer	Nate Bozer
+cs_nicole	Nicole
+cs_noah	Noah
+cs_nolan_crockett	Nolan Crockett
+cs_omar_dawoud	Omar Dawoud
+cs_out_of_towner	Out-of-Towner
+cs_papa_audacity	Papa Audacity
+cs_parole_officer	Parole Officer
+cs_party_exassist	Party Ex-Assistant
+cs_percy	Percy
+cs_pete_galecki	Pete Galecki
+cs_petra_navarro	Petra Navarro
+cs_phil_cassidy	Phil Cassidy
+cs_phil_jr	Phil Jr.
+cs_pilot_pete	Pilot Pete
+cs_pisswasser_nein	Pisswasser Nein
+cs_pooch	Pooch
+cs_pool_shark	Pool Shark
+cs_president_russo	President Russo
+cs_pretzel	Pretzel
+cs_pricilla	Pricilla
+cs_pricilla_pace	Pricilla Pace
+cs_rafa	Rafa
+cs_raina	Raina
+cs_raina_koleva	Raina Koleva
+cs_randy_kozlov	Randy Kozlov
+cs_raul	Raul
+cs_raymond	Raymond
+cs_rb_shaw	RB Shaw
+cs_rhonda	Rhonda
+cs_ricky_diaz	Ricky Diaz
+cs_ricky_miller	Ricky Miller
+cs_rita	Rita
+cs_rob_car_salesman	Rob (Car Salesman)
+cs_rocky_chavez	Rocky Chavez
+cs_rodney_porn_actor	Rodney (Porn Actor)
+cs_rolo	Rolo
+cs_roman_olson	Roman Olson
+cs_roscoe	Rudy (Roscoe)
+cs_rosebud	Rosebud
+cs_rosella_gallo	Rosella Gallo
+cs_roxy	Roxy
+cs_royce	Royce
+cs_runthagauntlet	RunThaGauntlet
+cs_sam	Sam
+cs_sam_the_bookie	Sam the Bookie
+cs_sandy	Sandy
+cs_santiago_lamora	Santiago Lamora
+cs_santino	Santino
+cs_savon	Savon
+cs_scarlet_sun	Scarlet Sun
+cs_selina	Selina
+cs_shane	Shane
+cs_shanese	Shanese
+cs_shirley_baker	Shirley Baker
+cs_skinny	Skinny
+cs_sparky	Sparky
+cs_statewide_attorney	Statewide Attorney
+cs_stefanie	Stefanie
+cs_swamp_witch	Swamp Witch
+cs_sweat_juicy	Sweat Juicy
+cs_tal_bm	TAL BM
+cs_tal_bu	TAL BU
+cs_tal_co	TAL CO
+cs_tal_dj_bd	TAL DJ BD
+cs_tal_dj_sj	TAL DJ SJ
+cs_tal_kb	TAL KB
+cs_tal_sk	TAL SK
+cs_tal_sr	TAL SR
+cs_tal_ss	TAL SS
+cs_terro	Terro
+cs_the_destroyer	The Destroyer
+cs_the_president	The President
+cs_theimmigrator	The Immigrator
+cs_theo	Theo
+cs_thiago	Thiago
+cs_thomas_baby	Thomas (Baby)
+cs_thomas_kid	Thomas (Kid)
+cs_thomas_toddler	Thomas (Toddler)
+cs_todd_bancroft	Todd Bancroft
+cs_todd_schrader	Todd Schrader
+cs_tub_drummer	Tub Drummer
+cs_tyler	Tyler
+cs_tyrone	Tyrone
+cs_tyrone_havenall	Tyrone Havenall
+cs_tyrone_russo	Tyrone Russo
+cs_valentina	Valentina
+cs_vanessa	Vanessa
+cs_vern	Vern
+cs_vicki	Vicki
+cs_vinny_capsik	Vinny Capsik
+cs_viper	Viper
+cs_vypertec	Vypertec
+cs_wade_howard	Wade Howard
+cs_watchdealer	Watch Dealer
+cs_wax	Wax
+cs_wesley_simmons	Wesley Simmons
+cs_wyman	Wyman
+cs_y_valet_svr	Y Valet SVR
+cs_yago_jimenez	Yago Jimenez
+cs_yasmani_cabrera	Yasmani Cabrera
+cs_yolanda	Yolanda
+cs_yvonne	Yvonne
+cs_zach	Zach
+cs_zaria_luckett	Zaria Luckett
+cs_zeek	Zeek

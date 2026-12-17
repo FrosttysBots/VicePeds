@@ -1,0 +1,14 @@
+build/
+external/
+release/
+VicePeds Importer/
+work/
+research/
+node_modules/
+dist/
+test-assets/
+target/
+__pycache__/
+*.character
+*.rpf
+*.ttpf
