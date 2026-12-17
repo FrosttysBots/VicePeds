@@ -11,6 +11,7 @@
 </p>
 
 ![The VicePeds menu in front of a Vice City sunset](docs/images/Spiderman-Preview-Menu.png)
+![Spiderman In Game](docs/images/Spiderman-In-The-World.png)
 
 VicePeds is two things that work together:
 
