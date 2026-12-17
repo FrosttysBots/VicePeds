@@ -10,7 +10,7 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-![The VicePeds menu in front of a Vice City sunset](docs/images/menu-main.jpg)
+![The VicePeds menu in front of a Vice City sunset](docs/images/Spiderman-Preview-Menu.png)
 
 VicePeds is two things that work together:
 
