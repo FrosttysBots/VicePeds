@@ -100,9 +100,7 @@ VODKA\mods\
 The short version of everything below. Do the [installation](#installation) once first.
 
 1. **Open VicePeds Importer.exe** and click the **cog** at the top right. Check that **Game folder** and **VODKA folder** both say
-   *Found*, and that the VODKA folder is the one you actually start the game from. If VODKA isn't in `%LOCALAPPDATA%\VODKA`
-   (for example a launcher you unzipped to another drive), click **Choose…** and pick that folder. This is where your
-   characters will be saved, so it has to be right.
+   *Found*. If one doesn't, click **Choose…** and pick it. Your characters are saved into that VODKA folder.
 2. **Drop your model into the importer** (`.glb`, `.fbx`, `.obj`, `.blend` and [more](#3d-models)). Drop its textures in with it
    if they aren't in the same folder.
 3. **Wait for the bar on the right to fill up.** That means the bones are matched. If your model has no skeleton, click
@@ -121,18 +119,8 @@ VODKA\mods\
 └── Custom Characters\
     ├── Your Name.character     ← made by "Save as new character"
     └── loader\
-        └── log.txt             ← what the last start loaded, and why a file was left out
+        └── log.txt             ← what the last start of the game loaded
 ```
-
-### If it doesn't show up or won't load
-
-| What you see | What to do |
-| --- | --- |
-| A **`.glb`** file in `Custom Characters` | The game can't load a `.glb` by itself. Open it in the importer and click **Save as new character** to turn it into a `.character` file |
-| No `.character` file in your `Custom Characters` folder | The importer saved it into a different VODKA folder. Fix the **VODKA folder** in the importer's settings (step 1) and save again |
-| **"After a restart: …"** in the F3 menu | The file was added while the game was open. Restart the game |
-| **"Left out: …"** in the F3 menu | Point at it to see why, or open `Custom Characters\loader\log.txt` |
-| **"The game refused …"** | The character wasn't loaded at the start. Check that `CustomCharacters.dll` and `vicerpf_mods.dll` are in `mods`, then read `loader\log.txt`. Still stuck? [Open an issue](https://github.com/FrosttysBots/VicePeds/issues) and attach `log.txt`, `mods\ViceHook.log` and `mods\vicerpf_mods.log`. They can have your Windows user name in them, so check first |
 
 ---
 
