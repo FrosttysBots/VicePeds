@@ -4,6 +4,7 @@
 <p align="center">
   <a href="https://github.com/FrosttysBots/VicePeds/releases/latest"><b>Download</b></a> ·
   <a href="#installation">Installation</a> ·
+  <a href="#your-model-in-the-game-start-to-finish">Model to game</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#supported-files">Supported files</a> ·
   <a href="#important-info">Important info</a> ·
@@ -93,6 +94,45 @@ VODKA\mods\
   Take your files out of `Custom Characters` and start the game once, so the loader can clean up. Then close the game and delete
   `VicePeds.asi`, `VicePeds.ini`, `CustomCharacters.dll` and the `VicePeds` and `Custom Characters` folders. Leave
   `vicerpf_mods.dll` if another mod uses it.
+
+## Your model in the game, start to finish
+
+The short version of everything below. Do the [installation](#installation) once first.
+
+1. **Open VicePeds Importer.exe** and click the **cog** at the top right. Check that **Game folder** and **VODKA folder** both say
+   *Found*, and that the VODKA folder is the one you actually start the game from. If VODKA isn't in `%LOCALAPPDATA%\VODKA`
+   (for example a launcher you unzipped to another drive), click **Choose…** and pick that folder. This is where your
+   characters will be saved, so it has to be right.
+2. **Drop your model into the importer** (`.glb`, `.fbx`, `.obj`, `.blend` and [more](#3d-models)). Drop its textures in with it
+   if they aren't in the same folder.
+3. **Wait for the bar on the right to fill up.** That means the bones are matched. If your model has no skeleton, click
+   **Rig it** first ([how](#if-your-model-has-no-skeleton)).
+4. **Click Install…**, type a name and click **Save as new character**. Wait until it says the character is saved.
+5. **Check the file is there.** Open your VODKA folder, then `mods\Custom Characters`. You should see
+   **`Your Name.character`**. That file is your character.
+6. **Start the game** (or restart it, if it was open). Characters are only loaded when the game starts.
+7. In the game, press **F3** and open **Custom Characters**. Pick yours to play as them, or to put them in front of you.
+
+```
+VODKA\mods\
+├── VicePeds.asi
+├── CustomCharacters.dll
+├── vicerpf_mods.dll
+└── Custom Characters\
+    ├── Your Name.character     ← made by "Save as new character"
+    └── loader\
+        └── log.txt             ← what the last start loaded, and why a file was left out
+```
+
+### If it doesn't show up or won't load
+
+| What you see | What to do |
+| --- | --- |
+| A **`.glb`** file in `Custom Characters` | The game can't load a `.glb` by itself. Open it in the importer and click **Save as new character** to turn it into a `.character` file |
+| No `.character` file in your `Custom Characters` folder | The importer saved it into a different VODKA folder. Fix the **VODKA folder** in the importer's settings (step 1) and save again |
+| **"After a restart: …"** in the F3 menu | The file was added while the game was open. Restart the game |
+| **"Left out: …"** in the F3 menu | Point at it to see why, or open `Custom Characters\loader\log.txt` |
+| **"The game refused …"** | The character wasn't loaded at the start. Check that `CustomCharacters.dll` and `vicerpf_mods.dll` are in `mods`, then read `loader\log.txt`. Still stuck? [Open an issue](https://github.com/FrosttysBots/VicePeds/issues) and attach `log.txt`, `mods\ViceHook.log` and `mods\vicerpf_mods.log`. They can have your Windows user name in them, so check first |
 
 ---
 
