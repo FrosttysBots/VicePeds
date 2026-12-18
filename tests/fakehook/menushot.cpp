@@ -28,7 +28,7 @@ int wmain(int argc, wchar_t** argv) {
     dump(L"0-welcome");
     keys({VK_F3});
     shot(L"1-main");
-    keys({VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+    keys({VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
     shot(L"2-custom");
     keys({VK_RETURN});
     shot(L"3-optimus");
@@ -37,11 +37,20 @@ int wmain(int argc, wchar_t** argv) {
     fake::press(VK_NEXT);
     fake::frames(4);
     dump(L"5-moving");
+    // The mouse: pointing at a row picks it, and the scroll bar widens under the pointer.
+    fake::frames(350);
+    float bar = 0;
+    fake::listScroll(&bar);
+    fake::mouse(.30f, .52f);
+    fake::mouse(bar, .52f);
+    shot(L"9-mouse");
     keys({VK_BACK, VK_END, VK_RETURN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN});
     shot(L"6-settings");
     keys({VK_HOME, VK_DOWN, VK_DOWN, VK_RETURN, VK_DOWN, VK_DOWN, VK_DOWN});
     shot(L"7-color");
     keys({VK_BACK, VK_DOWN, VK_RETURN, VK_DOWN, VK_RETURN, VK_F5});
     shot(L"8-keys");
+    keys({VK_ESCAPE, VK_F3, VK_F3, 'J', 'E', 'S', 'O', 'N'});
+    shot(L"10-search");
     return 0;
 }

@@ -27,6 +27,8 @@ add_library(VicePeds SHARED
   plugin/src/people.cpp
   plugin/src/welcome.cpp
   plugin/src/style.cpp
+  plugin/src/mouse.cpp
+  plugin/src/search.cpp
   plugin/src/art.rc)
 set_target_properties(VicePeds PROPERTIES SUFFIX ".asi")
 target_include_directories(VicePeds PRIVATE "${VICEHOOK_SDK}/inc")
@@ -36,6 +38,9 @@ target_compile_options(VicePeds PRIVATE /W4 /WX /utf-8)
 
 # Checks the model key hash against every key in the ped list.
 enable_testing()
+add_executable(searchtest tests/searchtest.cpp plugin/src/search.cpp)
+target_compile_options(searchtest PRIVATE /W4 /WX /utf-8)
+add_test(NAME search COMMAND searchtest)
 add_executable(keytest tests/keytest.cpp)
 target_compile_options(keytest PRIVATE /W4 /WX /utf-8)
 add_test(NAME modelkeys COMMAND keytest)

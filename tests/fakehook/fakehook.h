@@ -27,6 +27,9 @@ FAKE void screen(bool loading, bool faded);  // a loading screen, a black screen
 FAKE State now();
 FAKE bool find(uint64_t model, Vector3* at, Vector3* camera, Vector3* towards);  // someone of this model beside the player
 FAKE bool shows(const char* text);  // in the last frame
+FAKE bool where(const char* text, float* x, float* y);  // where in the last frame (0..1 of the window, its middle height)
+FAKE void mouse(float x, float y, int wheel = 0, int buttons = 0);  // the pointer at X, Y; wheel notches; 1 left, 2 right held
+FAKE float listScroll(float* x = nullptr);  // where the menu's scroll bar handle is: 0 top .. 1 bottom, -1 none; X its middle
 FAKE bool said(const char* text);   // in a notification since the last question
 FAKE void dump(const wchar_t* path);  // the last frame's drawing, for tests/overlaypaint.cpp
 FAKE void print();

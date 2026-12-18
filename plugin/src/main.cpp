@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -20,10 +22,12 @@
 #include "clearance.h"
 #include "natives.h"
 #include "modelkey.h"
+#include "mouse.h"
 #include "peds.h"
 #include "people.h"
 #include "preview.h"
 #include "probe.h"
+#include "search.h"
 #include "style.h"
 #include "swap.h"
 #include "util.h"
@@ -104,6 +108,9 @@ bool g_fullscreen = true;  // the menu fills the screen (else a window at g_loca
 bool g_hideMe = true;     // hide the player while a preview is up
 bool g_welcome = true;    // the notice on loading into the game
 bool g_animate = true;    // the menu glides and fades (it is painted again only while something moves)
+bool g_mouseOn = true;    // point, click and scroll in the menu with the mouse
+bool g_closeOnPick = true;  // the menu closes once you become someone
+bool g_picked = false;      // an action just made you someone: the menu may close
 
 const char* kDefaultIni =
     "; VicePeds settings. Settings in the menu changes [keys] and [menu] and saves them here.\r\n"
@@ -239,6 +246,8 @@ void loadSettings() {
     g_previewOn = GetPrivateProfileIntW(L"menu", L"preview", 1, g_iniPath.c_str()) != 0;
     g_hideMe = GetPrivateProfileIntW(L"menu", L"hide_player", 1, g_iniPath.c_str()) != 0;
     g_animate = GetPrivateProfileIntW(L"menu", L"animate", 1, g_iniPath.c_str()) != 0;
+    g_mouseOn = GetPrivateProfileIntW(L"menu", L"mouse", 1, g_iniPath.c_str()) != 0;
+    g_closeOnPick = GetPrivateProfileIntW(L"menu", L"close_on_pick", 1, g_iniPath.c_str()) != 0;
     g_welcome = GetPrivateProfileIntW(L"menu", L"welcome", 1, g_iniPath.c_str()) != 0;
     preview::setHidePlayer(g_hideMe);
 }
@@ -394,6 +403,7 @@ struct Item {
     uint64_t model = 0;            // a character: its model key, for the preview
     std::string stage;             // no model: what the preview stage says instead
     bool head = false;             // a heading over the items below it
+    bool search = false;           // drawn with a magnifier: opens the search
 };
 struct Page {
     std::string title;
@@ -454,12 +464,13 @@ void openPage(int index) {
 // A character to become: shown by its label, with the model name at the bottom of the menu.
 Item changeItem(const std::string& label, const std::string& name, uint64_t key) {
     Item it{label, [label, name, key] {
-                if (swap::changeTo(key, label.c_str())) addRecent(name);
+                if (swap::changeTo(key, label.c_str())) addRecent(name), g_picked = true;
             }, -1, name};
     it.model = key;
     return it;
 }
 
+int g_searchPage = -1;
 int g_firstGroupPage = -1, g_myListPage = -1, g_recentPage = -1, g_customPage = -1, g_characterPage = -1, g_settingsPage = -1;
 int g_movementPage = -1, g_speedPage = -1, g_jumpPage = -1;
 int g_locationPage = -1, g_colorPage = -1, g_keybindsPage = -1;
@@ -493,7 +504,10 @@ void surpriseMe() {
     seed = seed * 1103515245u + 12345u;
     const PedModel* m = pool[(seed >> 8) % pool.size()];
     if (m->key == swap::currentModelKey()) m = pool[((seed >> 8) + 1) % pool.size()];
-    if (swap::changeTo(m->key, m->label)) addRecent(m->name);
+    if (swap::changeTo(m->key, m->label)) addRecent(m->name), g_picked = true;
+}
+void backHome() {
+    if (swap::backToOwn()) g_picked = true;
 }
 
 custom::Loaded g_character{};  // whose page is open
@@ -503,7 +517,9 @@ void buildCharacter(Page& p) {
     const custom::Loaded c = g_character;
     p.title = c.name;
     const bool me = swap::currentModelKey() == c.key;
-    Item play{"Play as " + c.name, [c] { swap::changeTo(c.key, c.name.c_str()); }};
+    Item play{"Play as " + c.name, [c] {
+        if (swap::changeTo(c.key, c.name.c_str())) g_picked = true;
+    }};
     play.value = me ? "You now" : "";
     play.detail = "Save first: missions expect your own character";
     play.model = c.key;
@@ -512,7 +528,7 @@ void buildCharacter(Page& p) {
     put.detail = "Puts " + c.name + " in front of you";
     put.model = c.key;
     p.items.push_back(std::move(put));
-    if (swap::isChanged()) p.items.push_back({"Back to my own character", [] { swap::backToOwn(); }});
+    if (swap::isChanged()) p.items.push_back({"Back to my own character", [] { backHome(); }});
     if (const int out = people::count()) p.items.push_back({"Remove the ones I put here (" + std::to_string(out) + ")", [] { people::removeAll(); }});
 }
 
@@ -528,7 +544,7 @@ void buildCustom(Page& p) {
         it.model = c.key;
         p.items.push_back(std::move(it));
     }
-    if (swap::isChanged()) p.items.push_back({"Back to my own character", [] { swap::backToOwn(); }});
+    if (swap::isChanged()) p.items.push_back({"Back to my own character", [] { backHome(); }});
     if (const int out = people::count()) p.items.push_back({"Remove the ones I put here (" + std::to_string(out) + ")", [] { people::removeAll(); }});
     for (const std::string& file : now.added) p.items.push_back({"After a restart: " + file, nullptr});
     for (const custom::LeftOut& c : now.leftOut) {
@@ -558,14 +574,91 @@ void buildCustom(Page& p) {
     }
 }
 
+// ---- Search: every character, by name, misspellings and all (see search.h) ----
+struct Findable {
+    std::string label, name, group;
+    uint64_t key;
+    int custom;  // into g_characters, or -1: one of the game's
+};
+std::vector<Findable> g_findable;
+std::unique_ptr<search::Index> g_index;
+std::string g_query;
+std::atomic<bool> g_searching{false};  // the search page is in front: Backspace repeats (read by onKey)
+
+void indexCharacters() {
+    std::vector<search::Entry> entries;
+    const auto add = [&](const std::string& label, const std::string& name, const char* group, uint64_t key, int custom, int rank) {
+        for (const Findable& f : g_findable)
+            if (f.key == key) return;  // in two groups: once, in the first
+        g_findable.push_back({label, name, group, key, custom});
+        entries.push_back({label, name, rank});
+    };
+    for (int i = 0; i < static_cast<int>(g_characters.size()); i++)
+        add(g_characters[i].name, "", "Custom", g_characters[i].key, i, 0);
+    for (int g = kPedGroupCount - 1; g >= 0; g--)  // the leads and story characters first, as on the main page
+        for (int i = 0; i < kPedGroups[g].count; i++) {
+            const PedModel& m = kPedGroups[g].models[i];
+            add(m.label, m.name, kPedGroups[g].title, m.key, -1, strcmp(kPedGroups[g].title, "Leads") == 0 ? 0 : 1);
+        }
+    g_index = std::make_unique<search::Index>(entries);
+}
+
+void buildSearch(Page& p) {
+    if (g_query.empty()) {
+        p.items.push_back({"Type a name. Misspellings are fine.", nullptr});
+        p.items.push_back({"Searches all " + std::to_string(g_findable.size()) + " characters", nullptr});
+        return;
+    }
+    const std::vector<search::Hit> hits = g_index ? g_index->find(g_query, 60) : std::vector<search::Hit>{};
+    if (hits.empty()) p.items.push_back({"Nobody has a name like \"" + g_query + "\"", nullptr});
+    bool guessing = false;
+    for (const search::Hit& h : hits) {
+        if (h.close && !guessing) {
+            p.items.push_back(heading(hits.front().close ? "Did you mean" : "Close to that"));
+            guessing = true;
+        }
+        const Findable& f = g_findable[static_cast<size_t>(h.index)];
+        Item it;
+        if (f.custom >= 0) {
+            const custom::Loaded c = g_characters[static_cast<size_t>(f.custom)];
+            it = {c.name, [c] { g_character = c, g_pages[g_characterPage].sel = 0; }, g_characterPage};
+            it.detail = "Play as " + c.name + ", or put them in front of you";
+            it.model = c.key;
+        } else {
+            it = changeItem(f.label, f.name, f.key);
+        }
+        it.value = swap::currentModelKey() == f.key ? "You now" : f.group;
+        p.items.push_back(std::move(it));
+    }
+}
+
+// The text a key types into the search, or 0: letters, digits, space and a few marks (the match ignores marks).
+char typedChar(DWORD key) {
+    if (key >= 'A' && key <= 'Z') return static_cast<char>(key - 'A' + 'a');
+    if (key >= '0' && key <= '9') return static_cast<char>(key);
+    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return static_cast<char>('0' + (key - VK_NUMPAD0));
+    switch (key) {
+    case VK_SPACE: return ' ';
+    case VK_OEM_MINUS: case VK_SUBTRACT: return '-';
+    case VK_OEM_7: return '\'';
+    case VK_OEM_PERIOD: return '.';
+    default: return 0;
+    }
+}
+
 std::string movementValue() {
     const bool changed = movement::speed || movement::jump;
     return changed ? "Changed" : "Normal";
 }
 
 void buildMain(Page& p) {
+    {
+        Item find{"Search characters", [] { g_query.clear(); }, g_searchPage, "", "Type a name"};
+        find.search = true;
+        p.items.push_back(std::move(find));
+    }
     if (!swap::available()) p.items.push_back({"This game build has no CHANGE_PLAYER_PED: swapping is off", nullptr});
-    p.items.push_back({"Back to my own character", [] { swap::backToOwn(); }});
+    p.items.push_back({"Back to my own character", [] { backHome(); }});
     p.items.push_back({"Save to My list", [] {
                            const PedModel* m = findModel(swap::currentModelKey());
                            if (const custom::Loaded* c = findCharacter(swap::currentModelKey()))
@@ -617,6 +710,16 @@ void buildSettings(Page& p) {
                            saveValue(L"menu", L"animate", g_animate ? L"1" : L"0");
                        },
                        -1, "", g_animate ? "On" : "Off"});
+    p.items.push_back({"Close after picking", [] {
+                           g_closeOnPick = !g_closeOnPick;
+                           saveValue(L"menu", L"close_on_pick", g_closeOnPick ? L"1" : L"0");
+                       },
+                       -1, "", g_closeOnPick ? "On" : "Off"});
+    p.items.push_back({"Use the mouse", [] {
+                           g_mouseOn = !g_mouseOn;
+                           saveValue(L"menu", L"mouse", g_mouseOn ? L"1" : L"0");
+                       },
+                       -1, "", g_mouseOn ? "On" : "Off"});
     p.items.push_back({"Hide me during preview", [] {
                            g_hideMe = !g_hideMe;
                            preview::setHidePlayer(g_hideMe);
@@ -780,6 +883,7 @@ void buildStaticPages() {
             p.items.push_back(changeItem(g.models[i].label, g.models[i].name, g.models[i].key));
         addPage(std::move(p));
     }
+    g_searchPage = addPage(Page{"Search", {}, 0, buildSearch});
     g_myListPage = addPage(Page{"My list", {}, 0, buildMyList});
     g_recentPage = addPage(Page{"Recent", {}, 0, buildRecent});
     g_customPage = addPage(Page{"Custom Characters", {}, 0, buildCustom});
@@ -833,7 +937,7 @@ bool g_held[256];
 bool isNavKey(DWORD key) {
     return key == bound(kBindUp) || key == bound(kBindDown) || key == bound(kBindPageUp) ||
            key == bound(kBindPageDown) || key == VK_GAMEPAD_DPAD_UP || key == VK_GAMEPAD_DPAD_DOWN || key == VK_HOME ||
-           key == VK_END;
+           key == VK_END || (key == VK_BACK && g_searching);
 }
 
 void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDownBefore, BOOL isUpNow) {
@@ -847,7 +951,9 @@ void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDownBefore, BOOL isUpNow) 
     if (g_keyCount < 32) g_keys[g_keyCount++] = {key, wasDownBefore != FALSE};
 }
 
+void keyboardTakesOver();
 void handleKey(DWORD key, bool repeat) {
+    keyboardTakesOver();
     if (g_capture >= 0 && !g_stack.empty()) {
         if (!repeat) captureKey(key);  // a key still held from before doesn't count
         rebuild(g_stack.back());
@@ -860,6 +966,35 @@ void handleKey(DWORD key, bool repeat) {
         return;
     }
     if (g_stack.empty()) return;
+    // The search: letters type into it, from any page; Backspace takes one off, Esc empties it, then goes back.
+    const bool inSearch = g_stack.back() == g_searchPage;
+    const auto searchChanged = [] {
+        Page& s = g_pages[g_searchPage];
+        s.sel = 0;
+        rebuild(g_searchPage);  // onto the first result, past a heading
+    };
+    if (inSearch && (key == VK_BACK || key == VK_ESCAPE) && !g_query.empty()) {
+        if (key == VK_BACK) g_query.pop_back();
+        else g_query.clear();
+        return searchChanged();
+    }
+    if (inSearch && key == VK_ESCAPE) {
+        g_stack.pop_back();
+        if (!g_stack.empty()) rebuild(g_stack.back());
+        return;
+    }
+    if (const char c = typedChar(key)) {
+        bool isBound = false;
+        for (const Bind& b : g_binds) isBound = isBound || b.key == key;
+        if (inSearch || (!isBound && c != ' ')) {
+            if (!inSearch) {
+                g_query.clear();
+                openPage(g_searchPage);
+            }
+            if (g_query.size() < 40 && !(c == ' ' && (g_query.empty() || g_query.back() == ' '))) g_query += c;
+            return searchChanged();
+        }
+    }
     Page& p = g_pages[g_stack.back()];
     if (key == bound(kBindUp) || key == VK_GAMEPAD_DPAD_UP) {
         moveSel(p, -1);
@@ -884,9 +1019,12 @@ void handleKey(DWORD key, bool repeat) {
             openPage(it.link);
         } else if (it.action) {
             preview::pause();  // a swap spawns too: never two at once, and the player is shown again first
+            g_picked = false;
             it.action();
             preview::resume();
             g_dropQueued = true;
+            if (g_picked && g_closeOnPick) g_stack.clear();  // you are someone new: back to the game
+            g_picked = false;
             if (!g_stack.empty()) rebuild(g_stack.back());
         }
     }
@@ -938,6 +1076,9 @@ std::string helpOf(const Item& it) {
         {"Keybinds", "Change any key the menu uses."},
         {"Character preview", "Shows the character you are on before you pick them."},
         {"Animations", "Lets the menu glide and fade. Off, every change is instant."},
+        {"Close after picking", "Closes the menu once you become someone."},
+        {"Search characters", "Find anyone in every list by typing their name. Misspellings are fine."},
+        {"Use the mouse", "Point and click, scroll with the wheel, drag the scroll bar. Right click goes back."},
         {"Hide me during preview", "Keeps you out of the picture while a character is shown."},
         {"Message when you load in", "Shows the mod's name and its menu key when the game has loaded."},
         {"Fit the camera to my size", "Moves the camera to suit characters that are taller or smaller than a person."},
@@ -963,10 +1104,25 @@ struct View {
     size_t depth = 0;
     float from = 0;  // the side a new page slides in from: -1 left, 1 right
     float scrollTo = 0;
-    style::Glide open, enter, pill, scroll, palm, named;
+    bool free = false;      // the mouse scrolled the list: the selection may leave sight
+    bool dragging = false;  // the scroll bar's handle is held
+    float grab = 0;         // where on the handle, from its top
+    bool barHot = false;    // the pointer is on the scroll bar
+    bool pointer = false;   // the mouse was used since the last key: its pointer is shown
+    style::Glide open, enter, pill, scroll, palm, named, bar;
     std::string name;
     LARGE_INTEGER last{};
 } g_view;
+// A key was pressed: the list keeps the selection in sight again, and the mouse's pointer hides.
+void keyboardTakesOver() { g_view.free = g_view.pointer = false; }
+
+// Where the list was last drawn, for the mouse: its box, each item's part of it and the scroll bar.
+struct Hits {
+    int page = -1;
+    float x = 0, y = 0, w = 0, h = 0, rowH = 0;
+    std::vector<std::pair<float, float>> rows;  // each item's top and bottom on screen; equal: out of sight
+    float barX = 0, barW = 0, thumbY = 0, thumbH = 0, room = 0;  // room 0: no scroll bar
+} g_hits;
 
 // Seconds since the menu was last drawn; nothing glides with the animations off.
 float g_seconds = 0;
@@ -984,6 +1140,12 @@ void drawRow(const Item& it, float x, float mid, float w, float size, bool selec
     const float u = style::unit(), pad = 0.016f * u;
     if (it.head) return style::text(it.label, x + pad, mid + size * 0.32f, size * 0.82f, faint(kDim, solid));
     const uint32_t quiet = selected ? style::alpha(kInk, 0xC0) : kDim;
+    float labelX = x + pad;
+    if (it.search) {
+        const float icon = size * 1.15f;
+        style::image(selected ? "search-ink" : "search", labelX, mid - icon / 2, icon * u, icon, solid);
+        labelX += icon * u + 0.010f * u;
+    }
     const uint32_t accent = selected ? kInk : theme.accent;
     float right = x + w - pad;
     if (it.link >= 0) {
@@ -1017,7 +1179,7 @@ void drawRow(const Item& it, float x, float mid, float w, float size, bool selec
             right -= style::textWidth(s, small) + 0.014f * u;
         }
     }
-    style::text(style::fit(it.label, size, right - x - pad), x + pad, mid, size, faint(selected ? kInk : selectable(it) ? kWhite : kDim, solid));
+    style::text(style::fit(it.label, size, right - labelX), labelX, mid, size, faint(selected ? kInk : selectable(it) ? kWhite : kDim, solid));
 }
 
 // The items of a page in a box: the selection's pill glides, and a long list scrolls under it, fading at its ends.
@@ -1026,7 +1188,7 @@ void drawList(const Page& p, float x, float y, float w, float h, float rowH, flo
     std::vector<float> top(static_cast<size_t>(n) + 1, 0.f);
     for (int i = 0; i < n; i++) top[i + 1] = top[i] + rowH * (p.items[i].head ? 1.3f : 1.f);
     const float room = std::max(0.f, top[n] - h);
-    if (n > 0) {
+    if (n > 0 && !g_view.free) {
         const int s = std::clamp(p.sel, 0, n - 1);
         // The nearest rows stay in sight too, and the lines above the first item that can be picked.
         g_view.scrollTo = std::min(g_view.scrollTo, top[s] - rowH * 1.5f);
@@ -1049,11 +1211,36 @@ void drawList(const Page& p, float x, float y, float w, float h, float rowH, flo
         const float at = y + top[i] - scroll, height = top[i + 1] - top[i], solid = seen(at + (height - rowH) / 2);
         if (solid > 0) drawRow(p.items[i], x, at + height / 2, w, size, i == p.sel && selectable(p.items[i]), solid, theme);
     }
-    if (room > 0.001f) {  // where in the list this is
-        const float u = style::unit(), bar = std::max(0.04f, h * h / top[n]), bx = x + w + 0.008f * u;
-        style::rect(bx, y, 0.0025f * u, h, 0xFFFFFF14);
-        style::rect(bx, y + (h - bar) * scroll / room, 0.0025f * u, bar, theme.accent);
+    g_hits = {};
+    g_hits.page = g_stack.empty() ? -1 : g_stack.back();
+    g_hits.x = x, g_hits.y = y, g_hits.w = w, g_hits.h = h, g_hits.rowH = rowH;
+    for (int i = 0; i < n; i++) {
+        const float a = std::max(y, y + top[i] - scroll), b = std::min(y + h, y + top[i + 1] - scroll);
+        g_hits.rows.push_back({a, std::max(a, b)});
     }
+    if (room > 0.001f) {  // where in the list this is; wider under the pointer, to be held and dragged
+        const float u = style::unit(), bar = std::max(0.04f, h * h / top[n]), bx = x + w + 0.008f * u;
+        const float wide = glide(g_view.bar, g_view.barHot ? 1.f : 0.f, 20), bw = (0.0025f + 0.0035f * wide) * u;
+        const float at = y + (h - bar) * scroll / room;
+        style::rect(bx - (bw - 0.0025f * u) / 2, y, bw, h, wide > 0.01f ? 0xFFFFFF24 : 0xFFFFFF14);
+        style::rect(bx - (bw - 0.0025f * u) / 2, at, bw, bar, theme.accent);
+        g_hits.barX = bx, g_hits.barW = 0.0025f * u, g_hits.thumbY = at, g_hits.thumbH = bar, g_hits.room = room;
+    }
+}
+
+// The search page's box: what has been typed, with a blinking caret.
+void drawSearchBox(float x, float y, float w, float h, float size, const Theme& theme) {
+    const float u = style::unit(), icon = size * 1.2f, pad = 0.014f * u;
+    style::rect(x, y, w, h, 0xFFFFFF14);
+    style::rect(x, y + h - 0.0028f, w, 0.0028f, theme.accent);
+    style::image("search", x + pad, y + (h - icon) / 2, icon * u, icon);
+    const float tx = x + pad + icon * u + 0.012f * u, mid = y + h / 2, room = w - (tx - x) - pad;
+    std::string shown = g_query;
+    while (!shown.empty() && style::textWidth(shown, size) > room) shown.erase(0, 1);  // the end stays in sight
+    if (shown.empty()) style::text("Type a name", tx, mid, size, kDim);
+    else style::text(shown, tx, mid, size, kWhite);
+    if ((GetTickCount64() / 530) % 2 == 0)
+        style::rect(tx + style::textWidth(shown, size) + 0.002f * u, mid - size * 0.62f, 0.0016f * u, size * 1.1f, theme.accent);
 }
 
 // "6 of 373" for long pages: the place among the items that can be picked.
@@ -1075,9 +1262,12 @@ std::string pathLine() {
 }
 std::vector<std::pair<std::string, std::string>> keyHints(bool character) {
     std::vector<std::pair<std::string, std::string>> hints;
-    if (character) hints.push_back({"\xE2\x86\x90 \xE2\x86\x92", "Turn"});
+    const bool searching = !g_stack.empty() && g_stack.back() == g_searchPage;
+    if (searching) hints.push_back({"A-Z", "Type"});
+    else if (character) hints.push_back({"\xE2\x86\x90 \xE2\x86\x92", "Turn"});
     hints.push_back({keyName(bound(kBindSelect)), "Select"});
-    if (g_stack.size() > 1) hints.push_back({keyName(bound(kBindBack)), "Back"});
+    if (searching) hints.push_back({"Esc", "Back"});
+    else if (g_stack.size() > 1) hints.push_back({keyName(bound(kBindBack)), "Back"});
     hints.push_back({keyName(bound(kBindMenu)), "Close"});
     return hints;
 }
@@ -1112,7 +1302,12 @@ void drawFullscreen(const Page& p, const Theme& theme) {
     style::text(style::fit(pathLine(), 0.019f, panel - pad * 2), pad + slide, 0.160f, 0.019f, faint(kDim, enter));
 
     style::begin(g_view.open.at * enter, 1 / u);
-    drawList(p, 0.018f * u + slide, 0.196f, 0.596f * u, 0.668f, 0.0378f, 0.0205f, theme);
+    float listY = 0.196f, listH = 0.668f;
+    if (g_stack.back() == g_searchPage) {
+        drawSearchBox(0.018f * u + slide, listY, 0.596f * u, 0.054f, 0.0215f, theme);
+        listY += 0.070f, listH -= 0.070f;
+    }
+    drawList(p, 0.018f * u + slide, listY, 0.596f * u, listH, 0.0378f, 0.0205f, theme);
     style::begin(g_view.open.at, 1 / u);
     if (item && !helpOf(*item).empty()) style::rect(pad, 0.886f, panel - pad * 2, 0.0012f, 0xFFFFFF1C);
     if (item) {
@@ -1182,7 +1377,12 @@ void drawWindow(const Page& p, const Theme& theme) {
     style::text(style::fit(pathLine(), 0.0165f, w - pad * 2 - style::textWidth(place, 0.0165f)), x + pad + slide, y + 0.064f, 0.0165f, faint(kDim, enter));
     style::text(place, x + w - pad, y + 0.064f, 0.0165f, kDim, 2);
     style::begin(g_view.open.at * enter, 1 / u);
-    drawList(p, x + 0.010f * u + slide, y + headH, w - 0.030f * u, bodyH, rowH, 0.0183f, theme);
+    float listY = y + headH, listH = bodyH;
+    if (g_stack.back() == g_searchPage) {
+        drawSearchBox(x + 0.010f * u + slide, listY, w - 0.030f * u, 0.046f, 0.0190f, theme);
+        listY += 0.058f, listH -= 0.058f;
+    }
+    drawList(p, x + 0.010f * u + slide, listY, w - 0.030f * u, listH, rowH, 0.0183f, theme);
     style::begin(g_view.open.at, 1 / u);
 
     const float foot = y + headH + bodyH + 0.010f;
@@ -1226,12 +1426,74 @@ void draw() {
         g_view.enter.jump(opened ? 1.f : 0.f);
         g_view.pill.set = g_view.scroll.set = false;
         g_view.scrollTo = 0;
+        g_view.free = g_view.dragging = false;
     }
     const float open = glide(g_view.open, 1, 16);
     style::begin(open, preview::aspect());
     const Page& p = g_pages[g_stack.back()];
     if (g_fullscreen) drawFullscreen(p, kThemes[g_theme]);
     else drawWindow(p, kThemes[g_theme]);
+}
+
+// The mouse, with where the list was last drawn: the pointer picks the row under it, a click selects, a right click
+// goes back, the wheel scrolls the list and the scroll bar can be dragged.
+void handleMouse(const mouse::Frame& m) {
+    if (!m.on || g_stack.empty()) {
+        g_view.dragging = g_view.barHot = false;
+        return;
+    }
+    if (m.moved || m.wheel || m.leftDown || m.rightDown) g_view.pointer = true;
+    if (g_capture >= 0) return;  // waiting for a key
+    const int index = g_stack.back();
+    const Hits& h = g_hits;
+    if (h.page != index) return;
+    Page& p = g_pages[index];
+    const bool onBar = h.room > 0 && m.x >= h.barX - h.barW * 3 && m.x < h.barX + h.barW * 4 && m.y >= h.y && m.y < h.y + h.h;
+    g_view.barHot = onBar || g_view.dragging;
+    const auto dragTo = [&](float y) {
+        g_view.free = true;
+        g_view.scrollTo = std::clamp((y - g_view.grab - h.y) / std::max(0.001f, h.h - h.thumbH), 0.f, 1.f) * h.room;
+        g_view.scroll.jump(g_view.scrollTo);
+    };
+    if (g_view.dragging) {
+        if (m.leftHeld) dragTo(m.y);
+        else g_view.dragging = false;
+        return;
+    }
+    if (m.leftDown && onBar) {
+        g_view.dragging = true;
+        // Held by the handle: it stays under the pointer. Elsewhere on the bar: the handle jumps there.
+        g_view.grab = m.y >= h.thumbY && m.y < h.thumbY + h.thumbH ? m.y - h.thumbY : h.thumbH / 2;
+        dragTo(m.y);
+        return;
+    }
+    if (m.wheel && h.room > 0) {
+        g_view.free = true;
+        g_view.scrollTo = std::clamp(g_view.scrollTo - static_cast<float>(m.wheel) * h.rowH * 3, 0.f, h.room);
+    }
+    int under = -1;
+    if (m.x >= h.x && m.x < h.x + h.w)
+        for (int i = 0; i < static_cast<int>(h.rows.size()) && i < static_cast<int>(p.items.size()); i++)
+            if (m.y >= h.rows[i].first && m.y < h.rows[i].second && selectable(p.items[i])) under = i;
+    if (under >= 0 && (m.moved || m.leftDown)) {
+        p.sel = under;
+        g_view.free = true;  // the list stays still under the pointer
+    }
+    if (m.leftDown && under >= 0) {
+        handleKey(bound(kBindSelect), false);
+        g_view.free = g_view.pointer = true;
+    } else if (m.rightDown) {
+        handleKey(bound(kBindBack), false);
+        g_view.pointer = true;
+    }
+}
+
+// The menu's own pointer, where the game hides the real one.
+void drawPointer(const mouse::Frame& m) {
+    if (!m.on || !m.drawOwn || !g_view.pointer || g_stack.empty()) return;
+    style::begin(1, preview::aspect());
+    const float u = style::unit(), h = 0.030f, w = 0.75f * h * u;
+    if (!style::image("pointer", m.x - 0.1067f * w, m.y - 0.06f * h, w, h)) style::rect(m.x, m.y, 0.006f * u, 0.010f, kWhite);
 }
 
 // The notice on loading into the game. Opening the menu ends it: its reader has found the key.
@@ -1261,24 +1523,47 @@ void scriptMain() {
         WritePrivateProfileStringW(L"menu", L"clearance_once", nullptr, g_iniPath.c_str())) clearance::start();
     style::init(g_module);   // the menu's pictures, into mods/VicePeds
     custom::init(g_module);  // creates mods\Custom Characters when it is missing
-    g_characters = custom::start().loaded;
+    {   // what the character loader did at this start, for ViceHook.log: reports about refused characters start here
+        const custom::Start now = custom::start();
+        g_characters = now.loaded;
+        const std::wstring mods = custom::folder().substr(0, custom::folder().find_last_of(L"\\/") + 1);
+        const auto there = [&](const wchar_t* rel) { return GetFileAttributesW((mods + rel).c_str()) != INVALID_FILE_ATTRIBUTES; };
+        char line[300];
+        snprintf(line, sizeof(line),
+                 "VicePeds: custom characters: loader %s, %zu loaded, %zu left out, %zu waiting for a restart; "
+                 "CustomCharacters.dll %s, vicerpf_mods.dll %s, rpf\\common.rpf %s",
+                 now.loader ? "installed" : "missing", now.loaded.size(), now.leftOut.size(), now.added.size(),
+                 there(L"CustomCharacters.dll") ? "there" : "MISSING", there(L"vicerpf_mods.dll") ? "there" : "MISSING",
+                 there(L"rpf\\common.rpf") ? "there" : "missing");
+        logLine(line);
+        for (const custom::LeftOut& c : now.leftOut) {
+            snprintf(line, sizeof(line), "VicePeds: left out %s: %s", c.file.empty() ? "everything" : c.file.c_str(), c.why.c_str());
+            logLine(line);
+        }
+    }
     std::vector<std::pair<uint64_t, float>> heights;
     for (const custom::Loaded& c : g_characters) heights.push_back({c.key, c.height});
     follow::setHeights(std::move(heights));
     probe::init(g_module);
     buildStaticPages();
+    indexCharacters();
     g_keyCount = 0;  // keys pressed before the pages existed
     swap::recall();
     for (;;) {
+        g_searching = !g_stack.empty() && g_stack.back() == g_searchPage;
+        mouse::want(!g_stack.empty() && g_mouseOn);
+        const mouse::Frame pointing = mouse::take();
         // Handle the keys of this frame (copied first: an action can WAIT, and onKey runs between frames).
         KeyPress keys[32];
         int count = g_keyCount;
         std::copy(g_keys, g_keys + count, keys);
         g_keyCount = 0;
         for (int i = 0; i < count && !g_dropQueued; i++) handleKey(keys[i].key, keys[i].repeat);
+        if (!g_dropQueued) handleMouse(pointing);
         if (g_dropQueued) {
             g_dropQueued = false;
             g_keyCount = 0;
+            mouse::take();  // nor the clicks
         }
 
         bool padHeld = false;
@@ -1312,6 +1597,7 @@ void scriptMain() {
         if (!g_stack.empty()) {
             for (const Bind& b : g_binds) blockGameKey(static_cast<int>(b.key));
             draw();
+            drawPointer(pointing);
         } else {
             g_view.page = -1;  // it opens anew
         }

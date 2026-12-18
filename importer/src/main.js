@@ -905,7 +905,6 @@ function gameStep(step) {
 function cannotInstall(s) {
   if (!state.src) return "Drop a character first.";
   if (!state.fitted) return "The character isn't fitted yet. Check the bone mapping on the right.";
-  if (state.target.kind !== "male") return "Only Jason can be replaced so far. Set Game skeleton to male to install.";
   if (!s) return "";
   if (s.problems.length) return s.problems.map((p) => p.text).join(" ");
   if (s.strange.length) return `${s.strange.join(" and ")} in VODKA's mods\\rpf folder isn't from VicePeds. Another mod may be using it, and two mods can't share it.`;
@@ -913,17 +912,33 @@ function cannotInstall(s) {
 }
 // The same for saving it as a new character: that changes none of the files the game has.
 function cannotSave(s) {
-  return cannotInstall(s && { ...s, strange: [] }).replace("Only Jason can be replaced so far", "New characters need the male skeleton so far").replace("to install", "to save");
+  if (state.fitted && state.target.kind !== "male") return "New characters need the male skeleton so far. Choose Jason's place (or Game skeleton: male) to save.";
+  return cannotInstall(s && { ...s, strange: [] });
 }
+// Whose place the fitted character goes in follows the game skeleton it is fitted to: male Jason, female Lucia.
+const SLOT_OF = { male: "jason", female: "lucia" };
+const WHO = { jason: "Jason", lucia: "Lucia" };
+const gameSlot = () => SLOT_OF[state.target.kind] || "jason";
 function renderGame() {
   gameState.sure = false;
-  $("gameNormal").textContent = "Back to normal Jason";
+  const slot = gameSlot(), who = WHO[slot];
+  $("gameNormal").textContent = `Back to normal ${who}`;
   const s = gameState.last;
   const now = $("gameNow");
   now.replaceChildren();
   if (s) {
-    now.append("In the game now: ", Object.assign(document.createElement("b"), { textContent: s.installed || (s.strange.length ? "another mod's files" : "normal Jason") }));
+    const slots = s.slots || { jason: s.installed, lucia: null };
+    if (s.strange.length && !s.installed) now.append("In the game now: ", Object.assign(document.createElement("b"), { textContent: "another mod's files" }));
+    else
+      for (const [t, name] of Object.entries(WHO).map(([t, w]) => [w, slots[t]])) {
+        if (now.childNodes.length) now.append(" · ");
+        now.append(`${t}: `, Object.assign(document.createElement("b"), { textContent: name || "normal" }));
+      }
     if (s.old_game) now.append(". The game was updated since, so install again before you play.");
+  }
+  for (const b of $("gameSlot").children) {
+    b.classList.toggle("on", b.dataset.slot === slot);
+    b.disabled = gameState.busy;
   }
   const why = cannotInstall(s);
   $("gameGo").disabled = gameState.busy || !s || !!why;
@@ -940,11 +955,11 @@ function renderGame() {
   $("gameBodyRow").classList.toggle("hidden", !state.fitted);
   $("gameClose").disabled = gameState.busy;
   $("gameNormal").disabled = $("gameSwap").disabled = gameState.busy;
-  $("gameNormal").classList.toggle("hidden", !(s && s.installed));
+  $("gameNormal").classList.toggle("hidden", !(s && (s.slots ? s.slots[slot] : slot === "jason" && s.installed)));
   $("gameSwap").classList.toggle("hidden", !(s && s.shelf));
   if (s && s.shelf) $("gameSwap").textContent = `Bring back ${s.shelf}`;
   // install.py adds this to the name, and replaces a character only with one of the same name.
-  const again = s && s.installed === gameName() + ($("gameOwn").checked ? " (own proportions)" : "");
+  const again = s && (s.slots ? s.slots[slot] : s.installed) === gameName() + ($("gameOwn").checked ? " (own proportions)" : "");
   $("gameNote").textContent = !s || why || gameState.busy ? "" :
     `Close the game before you install.${again ? " Installing replaces the one in the game now." : s.installed ? ` Installing keeps ${s.installed}, so you can bring that one back` + (s.shelf ? `, and deletes the older ${s.shelf} to make room.` : ".") : ""}`;
   const plain = state.fitted && !state.fitted.meshes.some((m) => [].concat(m.material).some((x) => x.map));
@@ -983,7 +998,7 @@ async function runGame(action, start) {
       gameStep("export");
       bytes = await exportBytes(EXPORTERS[0]);
     }
-    r = await host.game(action, gameName(), bytes, { own: $("gameOwn").checked, body: $("gameBody").checked, replace });
+    r = await host.game(action, gameName(), bytes, { own: $("gameOwn").checked, body: $("gameBody").checked, replace, slot: gameSlot() });
   } catch (e) {
     console.error(e);
     r = { error: e.message };
@@ -1003,7 +1018,9 @@ async function runGame(action, start) {
       state.installed = true;
       $("gameSteps").replaceChildren(...GAME_STEPS.map(([, label]) => Object.assign(document.createElement("li"), { className: "ok", textContent: label })));
     } else $("gameSteps").classList.add("hidden");
-    const text = name ? `${name} is in the game. Start it and play as Jason.` : "Jason is back to normal.";
+    const who = WHO[gameSlot()], mine = gameState.last && gameState.last.slots ? gameState.last.slots[gameSlot()] : name;
+    const text = action === "install" ? `${mine || name} is in the game. Start it and play as ${who}.`
+      : action === "normal" ? `${who} is back to normal.` : name ? `${name} is in the game.` : "Jason and Lucia are back to normal.";
     gameText(text, "good");
     status(text, false, true);
   }
@@ -1049,11 +1066,20 @@ $("gameNormal").onclick = () => {
   // Only one character is kept: say so before another one is lost, and go ahead on a second click.
   if (s.shelf && !gameState.sure) {
     gameState.sure = true;
-    $("gameNormal").textContent = "Yes, normal Jason";
+    $("gameNormal").textContent = `Yes, normal ${WHO[gameSlot()]}`;
     return gameText(`This keeps ${s.installed} and deletes ${s.shelf}. Click again to go ahead.`);
   }
-  runGame("normal", "Putting Jason back…");
+  runGame("normal", `Putting ${WHO[gameSlot()]} back…`);
 };
+// Choosing a place fits the character to that place's skeleton.
+for (const b of $("gameSlot").children)
+  b.onclick = () => {
+    if (gameState.busy || gameSlot() === b.dataset.slot) return;
+    $("target").value = b.dataset.slot === "lucia" ? "female" : "male";
+    $("target").onchange();
+    gameText("");
+    renderGame();
+  };
 $("gameSwap").onclick = () => runGame("swap", "Changing the two over…");
 if (host)
   host.onGameStep(({ step, text }) => {

@@ -36,6 +36,18 @@ The main page shows who you are now. It has these items:
     back to Vice Nights. A theme you picked before keeps working.
   - **Animations**: the selection glides, long lists scroll smoothly and pages slide in. The overlay is painted again only while
     something moves. Off, every change is instant (`animate` in the ini's `[menu]`).
+  - **Close after picking** (on by default, `close_on_pick` in the ini's `[menu]`): becoming someone (any character,
+    Surprise me, Play as, Back to my own character) closes the menu. Put in front of me leaves it open.
+  - **Search characters** (the main page's first row, or start typing on any page): letters, digits and space type into
+    it; Backspace takes one off and Esc empties it, then goes back. It searches every character once (labels and model
+    names), custom ones included. Each typed word has to match a word as a whole, its start or inside it; failing that a
+    near word counts, with up to 1 letter wrong in words of 3-4 letters, 2 in 5-7 and 3 in longer ones (wrong, missing,
+    extra or two swapped), shown under "Did you mean". `plugin/src/search.cpp`, tested on every name by `tests/searchtest.cpp`.
+  - **Use the mouse** (on by default, `mouse` in the ini's `[menu]`): point at a row to pick it, click to select, right click
+    to go back, the wheel scrolls the list and the scroll bar can be dragged. While the game hides its pointer (VODKA's mouse
+    look), the menu draws its own and the camera stays still; with the pointer unlocked (F6 in VODKA) the real one is used.
+    While the menu is open, clicks and the wheel don't reach the game. ViceHook gives plugins no mouse, so
+    `plugin/src/mouse.cpp` reads it with a low-level mouse hook that runs only while the menu is open and the game is in front.
   - **Message when you load in**: the notice at the top of the screen with the mod's name and the key that opens the
     menu. It shows for 9 seconds each time you load into the game (`welcome` in the ini's `[menu]`).
   - **Keybinds**: every menu key with its current key and **Change**. Pick one, then press the new key; Esc

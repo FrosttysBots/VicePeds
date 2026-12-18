@@ -37,7 +37,7 @@ bool framed(uint64_t model, float height, float* head, float* feet, float* acros
 int seePreview(const wchar_t* asi) {
     if (!LoadLibraryW(asi)) return 4;
     fake::frames(20);
-    keys({VK_F3, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+    keys({VK_F3, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
     const struct { uint64_t model; float height; const char* name; } who[] = {{optimus, 9.15f, "Optimus Prime"}, {spider, 1.92f, "Spider-Man"}};
     for (const auto& w : who) {
         fake::frames(300);
@@ -64,7 +64,7 @@ int wmain(int argc, wchar_t** argv) {
     for (const wchar_t* d : {L"", L"rpf", L"Custom Characters", L"Custom Characters\\loader"}) CreateDirectoryW((mods + d).c_str(), nullptr);
     const std::wstring asi = mods + L"VicePeds.asi", folder = mods + L"Custom Characters\\";
     if (!CopyFileW(argv[1], asi.c_str(), FALSE)) return 3;
-    write(mods + L"VicePeds.ini", std::string("[menu]\r\ncustom_camera=1\r\npreview=") + (preview ? "1" : "0") + "\r\n[movement]\r\nspeed=0\r\njump=0\r\n");
+    write(mods + L"VicePeds.ini", std::string("[menu]\r\nclose_on_pick=0\r\ncustom_camera=1\r\npreview=") + (preview ? "1" : "0") + "\r\n[movement]\r\nspeed=0\r\njump=0\r\n");
     write(folder + L"loader\\CustomCharacters.exe", "x");
     write(folder + L"loader\\list.txt", "41938395c43c4a52\t9.15\tOptimus Prime\tOptimus Prime.character\n98abec4b79092d2f\t1.92\tSpider-Man\tSpider-Man.character\n"
                                         "0000000000000bad\t1.80\tNobody\tNobody.character\n");
@@ -109,7 +109,7 @@ int wmain(int argc, wchar_t** argv) {
     const float plain = std::sqrt(10.f);  // the pretend game's camera, from him
     check(s.camera && std::fabs(s.cameraOff / plain - 1.916f / 1.83f) < .02f, "camera fits the installed model in Jason's place");
 
-    keys({VK_F3, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});  // the sixth choice is Custom Characters
+    keys({VK_F3, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});  // the seventh choice is Custom Characters, under the search
     check(!fake::now().camera, "the plugin's camera rests while the menu is open");
     check(fake::shows("Nobody") && fake::shows("9.15 m"), "the page lists them");
     keys({VK_RETURN});
@@ -137,7 +137,7 @@ int wmain(int argc, wchar_t** argv) {
     keys({VK_F3});
     check(fake::shows("You are Optimus Prime"), "the main page knows his name");
     for (int i = 0; i < 3; i++) fake::press(VK_HOME);
-    keys({VK_DOWN, VK_RETURN});
+    keys({VK_DOWN, VK_DOWN, VK_RETURN});
     check(fake::said("Optimus Prime is always on the Custom Characters page"), "My list sends you to his page");
     keys({VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
     keys({VK_DOWN, VK_RETURN});
@@ -164,6 +164,76 @@ int wmain(int argc, wchar_t** argv) {
     fake::frames(20);
     s = fake::now();
     check(s.camera && std::fabs(s.cameraOff / plain - 1.916f / 1.83f) < .02f, "with his own camera again");
+
+    // The mouse: pointing picks, a click opens, a right click goes back, the wheel and the scroll bar scroll.
+    keys({VK_F3, VK_END});
+    float mx = 0, my = 0;
+    check(fake::where("Movement", &mx, &my), "the main page shows Movement");
+    fake::mouse(mx + .02f, my);
+    keys({VK_RETURN});
+    check(fake::shows("Walk and run speed"), "pointing at Movement picks it");
+    keys({VK_BACK});
+    check(fake::where("Settings", &mx, &my), "and Settings");
+    fake::mouse(mx + .02f, my);
+    fake::mouse(mx + .02f, my, 0, 1);
+    fake::mouse(mx + .02f, my, 0, 0);
+    fake::frames(20);
+    check(fake::shows("Menu style") && fake::shows("Use the mouse"), "a click opens it, with the mouse's own switch");
+    fake::mouse(mx + .02f, my, 0, 2);
+    fake::mouse(mx + .02f, my, 0, 0);
+    fake::frames(20);
+    check(!fake::shows("Menu style") && fake::shows("Surprise me"), "a right click goes back");
+    check(fake::where("Ambient men", &mx, &my), "the main page lists the groups of people");
+    fake::mouse(mx + .02f, my, 0, 1);  // a long list
+    fake::mouse(mx + .02f, my, 0, 0);
+    fake::frames(60);
+    float bar = 0;
+    const float top = fake::listScroll(&bar);
+    check(top >= 0 && top < .05f, "a long page starts at its top, with a scroll bar");
+    fake::mouse(.3f, .5f, -4);
+    fake::frames(60);
+    const float wheeled = fake::listScroll();
+    check(wheeled > top + .01f, "the wheel scrolls it down");
+    printf("    scroll bar at %.3f, then %.3f\n", top, wheeled);
+    fake::mouse(bar, .3f, 0, 1);
+    fake::mouse(bar, .95f, 0, 1);
+    fake::mouse(bar, .95f, 0, 0);
+    fake::frames(30);
+    check(fake::listScroll() > .98f, "dragging the bar takes it to the end");
+    fake::mouse(.3f, .5f, 8);
+    fake::frames(60);
+    check(fake::listScroll() < .95f, "and the wheel scrolls back up");
+    keys({VK_F3});
+
+    // The search: typing opens it from any page, misspellings find who was meant, picking closes the menu.
+    constexpr uint64_t lucia = 0x6B13B6B43F959856ull;
+    keys({VK_F3, 'J', 'E', 'S', 'O', 'N'});
+    check(fake::shows("jeson") && fake::shows("Did you mean") && fake::shows("Jason"), "typing \"jeson\" searches: did you mean Jason");
+    keys({VK_BACK, VK_BACK, VK_BACK, VK_BACK, 'U', 'C', 'A', 'I'});
+    check(fake::shows("jucai") || fake::shows("Lucia"), "Backspace takes letters off");
+    keys({VK_ESCAPE});
+    check(fake::shows("Type a name") && !fake::shows("Lucia's Dad"), "Esc empties it");
+    keys({'L', 'U', 'S', 'I', 'A'});
+    check(fake::shows("Lucia") && fake::shows("Leads"), "\"lusia\" finds Lucia, among the leads");
+    fake::frames(30);
+    check(fake::where("Close after picking", &mx, &my) == false, "(Settings isn't shown here)");
+    keys({VK_ESCAPE, VK_ESCAPE});
+    check(fake::shows("Search characters"), "Esc again goes back to the main page, the search at its top");
+    keys({VK_END, VK_RETURN});  // Settings
+    check(fake::where("Close after picking", &mx, &my), "Settings has Close after picking");
+    fake::mouse(mx + .02f, my, 0, 1);
+    fake::mouse(mx + .02f, my, 0, 0);
+    fake::frames(20);
+    keys({'L', 'U', 'S', 'I', 'A'});
+    fake::frames(30);
+    check(fake::shows("player_story000_00"), "the first result is highlighted: Lucia herself");
+    keys({VK_RETURN});
+    fake::frames(20);
+    s = fake::now();
+    check(s.model == lucia && fake::said("You are now Lucia"), "picking a result: you are Lucia");
+    check(!fake::shows("Search characters") && !fake::shows("Type a name") && !fake::shows("lusia"), "and the menu closed by itself");
+    keys({VK_F3, VK_HOME, VK_DOWN, VK_RETURN});  // the main page: Back to my own character
+    check(fake::now().model == jason && !fake::shows("Search characters"), "Back to my own character closes it too");
     for (const wchar_t* f : {L"VicePeds.ini", L"VicePeds.camera", L"rpf\\packs.rpf", L"Custom Characters\\loader\\list.txt",
                              L"Custom Characters\\loader\\CustomCharacters.exe"}) DeleteFileW((mods + f).c_str());
     int pictures = 0;

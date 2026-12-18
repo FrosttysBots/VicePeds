@@ -27,6 +27,13 @@ SPARE, SHARED = "ambient_malebodyalien", "ambient_malebody"
 SPARE_KEY, SHARED_KEY = "3c41489ae2cd4e27", "64c136f030398043"  # name64 of the two
 TARGET = "0xAE2449EF"  # joaat of player_story000_01
 KEEP = ("SKEL_ROOT", "SKEL_Pelvis")
+# Each target's spare: Lucia's ambient_femalebody is shared by 906 people; ambient_femalebb has the same bones but 22
+# jewellery ones (earrings, chokers, bracelets: hidden with her clothes) and one user (0x8FCB4234), who gets hers.
+SKELETONS = {
+    "jason": {"spare": SPARE, "shared": SHARED, "spare_key": SPARE_KEY, "shared_key": SHARED_KEY, "target": TARGET},
+    "lucia": {"spare": "ambient_femalebb", "shared": "ambient_femalebody", "spare_key": "ce84ea910def056b",
+              "shared_key": "c9888b65009b33b7", "target": "0xE472B687"},  # joaat of player_story000_00
+}
 
 
 def own_rest(glb, rest, bones):
@@ -148,8 +155,10 @@ def check(data, virt, rest):
     return worst
 
 
-def redefine(xml):
+def redefine(xml, target="jason"):
     """metapeds.zmt's XML with the target on the spare fragment and its one user on the shared one."""
+    k = SKELETONS[target]
+    SPARE, SPARE_KEY, SHARED_KEY, TARGET = k["spare"], k["spare_key"], k["shared_key"], k["target"]  # noqa: N806
     stored = {k: bytes.fromhex(k)[::-1].hex() for k in (SPARE_KEY, SHARED_KEY)}
     lines, spare, target = xml.split("\n"), [], []
     for i, line in enumerate(lines):

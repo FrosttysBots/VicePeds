@@ -14,9 +14,10 @@ float zoom = 1.f;
 namespace {
 constexpr wchar_t cameraVar[] = L"CHARACTERSWAP_FOLLOW_CAMERA";
 constexpr uint64_t jason = 0xFBF1DAE41545B75Dull;
+constexpr uint64_t lucia = 0x6B13B6B43F959856ull;
 constexpr Hash scriptedCamera = 0x019286A9;  // joaat("DEFAULT_SCRIPTED_CAMERA")
 int camera = -1;
-float installed;  // the height of the model that is in Jason's place, 0 without one
+Heights installed;  // the heights of the models in Jason's and Lucia's places, 0 without one
 std::vector<std::pair<uint64_t, float>> characters;
 uint64_t who;     // the model the player was at the last tick
 float height;     // and how tall that one is, 0 when it isn't a custom model
@@ -51,16 +52,18 @@ void init(const std::wstring& dir) {
         camera = _wtoi(saved);
         release();
     }
-    installed = readHeight(dir);
-    char line[128];
-    sprintf_s(line, "VicePeds: installed camera height %.3f m (0 means no matching install)", installed);
+    installed = readHeights(dir);
+    char line[160];
+    sprintf_s(line, "VicePeds: installed camera heights Jason %.3f m, Lucia %.3f m (0 means no matching install)",
+              installed.jason, installed.lucia);
     logLine(line);
 }
 
 void setHeights(std::vector<std::pair<uint64_t, float>> list) { characters = std::move(list); }
 
 float heightOf(uint64_t key) {
-    if (key == jason) return installed;
+    if (key == jason) return installed.jason;
+    if (key == lucia) return installed.lucia;
     for (const auto& c : characters)
         if (c.first == key) return c.second;
     return 0;

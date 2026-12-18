@@ -19,7 +19,7 @@ VicePeds is two things that work together:
 | | What it does |
 | --- | --- |
 | **The mod** | A menu in the game (**F3**). Turn into any of about 1,400 of the game's own characters, or into your custom ones, with a live preview before you pick. |
-| **The importer** | A Windows app. Drop in a 3D character, check how it moves, and put it into the game as a new person or in Jason's place. No modelling skills needed. |
+| **The importer** | A Windows app. Drop in a 3D character, check how it moves, and put it into the game as a new person or in Jason's or Lucia's place. No modelling skills needed. |
 
 The mod works on its own if you only want the game's own characters.
 
@@ -38,7 +38,7 @@ The mod works on its own if you only want the game's own characters.
 | [VODKA](https://github.com/skuza-oss/vodka) | both | What runs the game on your PC. Start the game with it once before adding mods |
 | [ViceHook](https://github.com/0x000NULL/vicehook/releases) 0.9.0 or newer | the mod | Loads mods like this one |
 | [Python](https://www.python.org/downloads/) 3.10 or newer, with Pillow | the importer | Builds the game files |
-| About 7 GB of free space | the importer | Only for putting a character in Jason's place |
+| About 7 GB of free space | the importer | Only for putting a character in Jason's or Lucia's place |
 | [Blender](https://www.blender.org/download/) (free) | optional | Only for `.blend` files |
 
 ### 1. The mod
@@ -50,8 +50,8 @@ The mod works on its own if you only want the game's own characters.
    ```
    %LOCALAPPDATA%\VODKA\mods
    ```
-5. Copy **everything inside the zip's `mods` folder** into it. If Windows says `vicerpf_mods.dll` is there already, keep yours:
-   it came with another mod and does the same job.
+5. Copy **everything inside the zip's `mods` folder** into it. If Windows says `vicerpf_mods.dll` is there already, replace it:
+   VicePeds' copy does the same job for other mods too, and it also works when VODKA and the game are on the same drive.
 
 It should look like this:
 
@@ -90,7 +90,7 @@ VODKA\mods\
 
 - **Update:** close the game, then copy the new files over the old ones. Your settings and characters stay.
 - **Remove a custom character:** take its file out of `Custom Characters`.
-- **Remove everything:** if you put a character in Jason's place, first use **Install… → Back to normal Jason** in the importer.
+- **Remove everything:** if you put a character in Jason's or Lucia's place, first use **Install… → Back to normal Jason** (and **Lucia**) in the importer.
   Take your files out of `Custom Characters` and start the game once, so the loader can clean up. Then close the game and delete
   `VicePeds.asi`, `VicePeds.ini`, `CustomCharacters.dll` and the `VicePeds` and `Custom Characters` folders. Leave
   `vicerpf_mods.dll` if another mod uses it.
@@ -149,7 +149,7 @@ your character, read from your copy of the game.
 | Button | What happens |
 | --- | --- |
 | **Save as new character** (recommended) | Makes a new person in `Custom Characters`. Nobody is replaced, and you can have up to 500. The game loads them the next time it starts |
-| **Install** | Replaces Jason with your character everywhere. **Back to normal Jason** undoes it. The game has to be closed |
+| **Install** | Replaces Jason or Lucia with your character everywhere: pick **Jason** or **Lucia** at the top. Each keeps their own, so Jason can be one character and Lucia another. **Back to normal** undoes it for the one picked. The game has to be closed |
 
 You can share `.character` files: anyone with the mod can drop one into their own `Custom Characters` folder. Only share models you
 have the right to share.
@@ -181,6 +181,18 @@ Press **F3**.
 | Left / Right | d-pad | turn the character in the preview |
 | Page Up / Page Down | | jump a page |
 
+**The mouse works too.** Point at a row to pick it, click to select, right click to go back. The wheel scrolls long lists, and
+you can drag the scroll bar at the side of the list. While the menu is open, the game doesn't get your clicks or the wheel, so
+you won't shoot or switch weapons. Turn it off in **Settings › Use the mouse**.
+
+![Searching for "jeson": did you mean Jason](docs/images/menu-search.jpg)
+
+![Pointing at a row in a long list, with the scroll bar beside it](docs/images/menu-mouse.jpg)
+
+- **Search characters** is at the top. Just start typing a name on any page: the list under the search bar updates as
+  you type and covers every list, custom characters too. Misspellings are fine: "jeson" or "jasn" still finds Jason.
+  Backspace takes a letter off, Esc clears the search, then goes back.
+- Picking a character closes the menu so you're straight back in the game (turn it off in **Settings › Close after picking**).
 - **Custom Characters** has your own. Pick one, then **Play as** to become them or **Put in front of me** to have them stand there.
 - **Leads, Story characters, Gangs, Service** and **Ambient** have everyone in the game.
 - **Surprise me** picks someone at random. **Recent** and **My list** keep the ones you like.
@@ -238,7 +250,7 @@ GTA VI. For anything else, pick the bones from the lists on the right, or let th
 - **Your game files are never changed.** Everything goes into VODKA's `mods` folder and can be taken out again.
 - **Some of the game's story characters don't work.** The game refuses them or shows them with parts missing. The preview tells you
   before you pick.
-- **After a game update**, put the character in Jason's place again. The importer tells you when that's needed. The mod itself may need
+- **After a game update**, install the characters in Jason's and Lucia's places again. The importer tells you when that's needed. The mod itself may need
   a new version.
 
 ### What doesn't work yet
@@ -246,7 +258,7 @@ GTA VI. For anything else, pick the bones from the lists on the right, or let th
 | | |
 | --- | --- |
 | Faces | They don't move, and the eyes are still |
-| Lucia | She can't be replaced, and new characters use the male skeleton |
+| Women's bodies for new characters | Save as new character uses the male skeleton, so a female model gets a man's proportions and walk |
 | See-through parts | Hair and glass are solid |
 | Shiny, metal and glowing materials | Only the color and the surface detail reach the game |
 | Very tall characters | Over about 5 m they can look choppy when they move. New ones still fit through normal doors, since they keep a normal-sized body |
@@ -255,7 +267,7 @@ GTA VI. For anything else, pick the bones from the lists on the right, or let th
 ### Works with
 
 Tested with VODKA on game version 1.0.2.1. ViceHook also runs under larp, darner and VIctory, but VicePeds hasn't been tested there.
-Another mod that changes `packs.rpf` or `ttdb_peds_3_3.ttpf` can't be used together with a character in Jason's place. New characters
+Another mod that changes `packs.rpf` or `ttdb_peds_3_3.ttpf` can't be used together with a character in Jason's or Lucia's place. New characters
 don't have that problem.
 
 ---

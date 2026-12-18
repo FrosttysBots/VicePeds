@@ -59,9 +59,15 @@ def opaque(im):
     return out
 
 
+REGIONS = {"full": [(0, 0, SIZE)],  # Jason and Lucia share the two images when both are in: top for him, bottom for her
+           "top": [(0, 0, SIZE // 2), (SIZE // 2, 0, SIZE // 2)],
+           "bottom": [(0, SIZE // 2, SIZE // 2), (SIZE // 2, SIZE // 2, SIZE // 2)]}
+REGION = "full"
+
+
 def place(sizes):
     """Corner of each square tile (powers of two, largest first) in the atlas, or None when they don't fit."""
-    free, out = [(0, 0, SIZE)], {}
+    free, out = list(REGIONS[REGION]), {}
     for key, size in sorted(sizes.items(), key=lambda kv: -kv[1]):
         fit = [f for f in free if f[2] >= size]
         if not fit:
@@ -80,7 +86,10 @@ def main():
     ap.add_argument("glb")
     ap.add_argument("out")
     ap.add_argument("--skip", default=SKIP)
+    ap.add_argument("--region", choices=sorted(REGIONS), default="full", help="the part of the two images to use")
     a = ap.parse_args()
+    global REGION
+    REGION = a.region
     data = open(a.glb, "rb").read()
     if data[:4] != b"glTF":
         raise SystemExit("that isn't a .glb file")

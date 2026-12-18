@@ -19,7 +19,7 @@ use vicerpf_core::hash::{joaat, name64};
 use vicerpf_core::rpf::Archive;
 use vicerpf_core::write::{self, Change};
 
-const VERSION: &str = "1.0.0";
+const VERSION: &str = "1.0.1";
 const LIKE: &str = "cs_lance_the_dancer"; // whose place in the lists a new person's is a copy of
 const LIKE_OUTFIT: u32 = 0x56E2_1FF9;
 const PIECE: &str = "player_story000_01_pantswork_mr1_000_regular_mw_long_full";
@@ -47,7 +47,9 @@ fn mark(p: &Path) -> Value {
     json!([m.len(), t])
 }
 
-fn find_game(line: &str) -> Option<PathBuf> {
+/// The game folder: from the game's command line, the importer's note (loader\game.txt), a VODKA launcher's settings next
+/// to the mods folder (a launcher kept in a folder of its own) or the installed launcher's.
+fn find_game(line: &str, mods: Option<&Path>) -> Option<PathBuf> {
     let is = |p: &Path| p.join("game_scarlett_master.exe").is_file() && p.join(COMMON).is_file();
     let (mut args, mut cur, mut quoted) = (Vec::new(), String::new(), false);
     for c in line.chars().chain([' ']) {
@@ -62,10 +64,24 @@ fn find_game(line: &str) -> Option<PathBuf> {
         let p = Path::new(a);
         if a.len() > 3 { if let Some(g) = p.ancestors().take(3).find(|p| p.is_absolute() && is(p)) { return Some(g.into()) } }
     }
+    if let Some(mods) = mods {
+        if let Ok(t) = std::fs::read_to_string(mods.join("Custom Characters").join("loader").join("game.txt")) {
+            let p = PathBuf::from(t.trim().trim_matches('"'));
+            if is(&p) { return Some(p) }
+        }
+    }
     // where VODKA's launcher starts the game from
-    let conf = std::fs::read(Path::new(&std::env::var_os("APPDATA")?).join("app.skuza.vodka/launcher-config.json")).ok()?;
-    let p = PathBuf::from(serde_json::from_slice::<Value>(&conf).ok()?["paths"]["gameDir"].as_str()?);
-    is(&p).then_some(p)
+    let from = |conf: &Path| -> Option<PathBuf> {
+        let v = serde_json::from_slice::<Value>(&std::fs::read(conf).ok()?).ok()?;
+        let p = PathBuf::from(v["paths"]["gameDir"].as_str().or_else(|| v["gameDir"].as_str())?);
+        is(&p).then_some(p)
+    };
+    for dir in mods.into_iter().flat_map(|m| m.ancestors().take(4)) {
+        for name in ["launcher-config.json", "app.skuza.vodka/launcher-config.json", "config/launcher-config.json"] {
+            if let Some(p) = from(&dir.join(name)) { return Some(p) }
+        }
+    }
+    from(&Path::new(&std::env::var_os("APPDATA")?).join("app.skuza.vodka/launcher-config.json"))
 }
 
 /// Opens an archive in memory: the library keeps a file it opens by name mapped, and Windows doesn't replace such a file.
@@ -292,7 +308,19 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let line = std::env::var("CUSTOMCHARACTERS_LINE").unwrap_or_default();
-    let game = opt("--game").map(PathBuf::from).or_else(|| find_game(&line)).context("the game folder wasn't found")?;
+    let mods_opt = opt("--mods").map(PathBuf::from);
+    let Some(game) = opt("--game").map(PathBuf::from).or_else(|| find_game(&line, mods_opt.as_deref())) else {
+        let why = "the game folder wasn't found: open the VicePeds importer, set the game folder in its Settings and save a character again \
+                   (it writes Custom Characters\\loader\\game.txt), or put the game folder's path in that file yourself";
+        if let (Some("load"), Some(mods)) = (args.first().map(String::as_str), &mods_opt) {
+            let loader = mods.join("Custom Characters").join("loader");
+            if std::fs::create_dir_all(&loader).is_ok() {  // so that the F3 menu and log.txt say why nothing is loaded
+                let _ = std::fs::write(loader.join("log.txt"), format!("CustomCharacters {VERSION}\r\nstopped: {why}\r\n"));
+                let _ = std::fs::write(loader.join("list.txt"), format!("!\t\tLoading stopped: {why}\n"));
+            }
+        }
+        bail!("{why}");
+    };
     match args.first().map(String::as_str) {
         Some("check") => {
             let exe = Exe::load(&game.join("game_scarlett_master.exe"))?;

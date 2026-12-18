@@ -232,7 +232,7 @@ index 4631f1d..fa7295f 100644
      fn a_cut_off_archive_for_a_nested_one_is_refused() {
          let ctx = ctx();
 diff --git a/tools/modloader/vicerpf_mods.cpp b/tools/modloader/vicerpf_mods.cpp
-index a7058c6..21d7bca 100644
+index a7058c6..8a870bf 100644
 --- a/tools/modloader/vicerpf_mods.cpp
 +++ b/tools/modloader/vicerpf_mods.cpp
 @@ -18,6 +18,7 @@
@@ -243,7 +243,62 @@ index a7058c6..21d7bca 100644
  #include <cstdint>
  #include <cstring>
  #include <cwctype>
-@@ -260,29 +261,86 @@ std::vector<std::wstring> splitArgs(const std::wstring& line) {
+@@ -112,6 +113,34 @@ using Read = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+ CreateW g_createW = nullptr;
+ Create2 g_create2 = nullptr;
+ Read g_read = nullptr;
++
++// A rebuilt file is opened with Windows' own CreateFileW, not the one the title was given. The title opens its own
++// files as G:\..., and VODKA's CreateFileW turns every G:\ path into one below the game folder: a mods folder on a
++// real drive G: would be looked for there and not found (error 3). And on drive G: the path is given by its volume
++// (\\?\Volume{...}\), which has no drive letter for anything to mistake for the title's G:.
++CreateW g_realCreateW = nullptr;
++Create2 g_realCreate2 = nullptr;
++std::once_flag g_realOnce;
++std::wstring g_volumeG;  // \\?\Volume{...}\ of the real drive G:, when there is one
++
++void findReal() {
++    HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
++    g_realCreateW = reinterpret_cast<CreateW>(GetProcAddress(kb, "CreateFileW"));
++    g_realCreate2 = reinterpret_cast<Create2>(GetProcAddress(kb, "CreateFile2"));
++    wchar_t vol[MAX_PATH];
++    if (GetVolumeNameForVolumeMountPointW(L"G:\\", vol, MAX_PATH)) g_volumeG = vol;
++    logf(L"rebuilt files open through Windows' own CreateFileW%s%s", g_volumeG.empty() ? L"" : L"; drive G: is ", g_volumeG.c_str());
++}
++
++// The path to open a rebuilt file by: on drive G:, through its volume.
++const wchar_t* direct(const wchar_t* mod) {
++    std::call_once(g_realOnce, findReal);
++    if (g_volumeG.empty() || !(mod[0] == L'G' || mod[0] == L'g') || mod[1] != L':' || mod[2] != L'\\') return mod;
++    thread_local std::wstring out;
++    out = g_volumeG + (mod + 3);
++    return out.c_str();
++}
++
+ using Close = BOOL(WINAPI*)(HANDLE);
+ Close g_close = nullptr;
+ 
+@@ -179,7 +208,8 @@ HANDLE WINAPI hkCreateW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTR
+     const wchar_t* mod = modFor(path, access);
+     // rebuilt archives are shared for writing: vicerpf mod live writes same-size edits into them
+     DWORD modShare = mod ? share | FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE : share;
+-    HANDLE h = g_createW(mod ? mod : path, access, modShare, sa, disp, flags, tmpl);
++    HANDLE h = mod ? (std::call_once(g_realOnce, findReal), (g_realCreateW ? g_realCreateW : g_createW)(direct(mod), access, modShare, sa, disp, flags, tmpl))
++                   : g_createW(path, access, share, sa, disp, flags, tmpl);
+     if (fallBack(h, mod, path)) return g_createW(path, access, share, sa, disp, flags, tmpl);
+     remember(h, mod);
+     return h;
+@@ -188,7 +218,8 @@ HANDLE WINAPI hkCreateW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTR
+ HANDLE WINAPI hkCreate2(LPCWSTR path, DWORD access, DWORD share, DWORD disp, void* params) {
+     const wchar_t* mod = modFor(path, access);
+     DWORD modShare = mod ? share | FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE : share;
+-    HANDLE h = g_create2(mod ? mod : path, access, modShare, disp, params);
++    HANDLE h = mod ? (std::call_once(g_realOnce, findReal), (g_realCreate2 ? g_realCreate2 : g_create2)(direct(mod), access, modShare, disp, params))
++                   : g_create2(path, access, share, disp, params);
+     if (fallBack(h, mod, path)) return g_create2(path, access, share, disp, params);
+     remember(h, mod);
+     return h;
+@@ -260,29 +291,86 @@ std::vector<std::wstring> splitArgs(const std::wstring& line) {
      return out;
  }
  

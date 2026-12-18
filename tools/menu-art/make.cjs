@@ -66,6 +66,14 @@ async function draw({ themes, palmL, palmR, mark }) {
   [.030, .046, .064, .090, .124].forEach((w, i) => { const [c, g, W, H] = canvas(w * K, .030 * K); g.fillStyle = "rgba(255,255,255,.13)"; rr(g, 1.5, 1.5, W - 3, H - 3, H * .24); g.fill(); g.strokeStyle = "rgba(255,255,255,.30)"; g.lineWidth = 1.5; g.stroke(); png("key" + i, c); });
   { const [c, g, W, H] = canvas(.50 * K, .112 * K), m = .010 * K; g.shadowColor = "rgba(8,4,14,.7)"; g.shadowBlur = m; g.fillStyle = "rgba(24,17,33,.96)"; rr(g, m, m, W - 2 * m, H - 2 * m, .014 * K); g.fill(); png("card", c); }
   { const s = K / 1080, [c, g, W, H] = canvas(280 * s, 46 * s); g.imageSmoothingQuality = "high"; g.drawImage(mk, 0, 0, H, H); g.fillStyle = "#fff6ef"; g.font = `600 ${23 * s}px Bahnschrift`; g.textBaseline = "middle"; g.fillText("VicePeds", 58 * s, 24 * s); png("logo", c); const [c2, g2] = canvas(.076 * K, .076 * K); g2.imageSmoothingQuality = "high"; g2.drawImage(mk, 0, 0, c2.width, c2.height); png("mark", c2); }
+  { // The menu's mouse pointer, for where the game hides the real one: its tip 0.1067 of the width and 0.06 of the height in.
+    const H = .030 * K, [c, g, W] = canvas(.75 * H, H), s = H * .84, ox = .08 * H, oy = .06 * H, pts = [[0, 0], [0, .8], [.21, .63], [.35, .94], [.49, .88], [.36, .58], [.62, .58]];
+    g.beginPath(); pts.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"](ox + x * s, oy + y * s)); g.closePath(); g.lineJoin = "round";
+    g.shadowColor = "rgba(8,4,14,.6)"; g.shadowBlur = .10 * H; g.shadowOffsetY = .03 * H; g.fillStyle = "#1a1022"; g.fill(); g.shadowColor = "transparent";
+    g.lineWidth = .07 * H; g.strokeStyle = "#1a1022"; g.stroke(); g.fillStyle = line(g, 0, oy, 0, oy + s, [[0, "#ffffff"], [1, "#f3e6ee"]]); g.fill(); png("pointer", c); }
+  for (const [n, color] of [["search", "#d6cbdb"], ["search-ink", "#1a1022"]]) { // the search's magnifier, on a dark row and on the selection
+    const [c, g, W] = canvas(.030 * K, .030 * K); g.strokeStyle = color; g.lineCap = "round"; g.lineWidth = W * .11;
+    g.beginPath(); g.arc(W * .42, W * .42, W * .26, 0, 7); g.stroke(); g.beginPath(); g.moveTo(W * .62, W * .62); g.lineTo(W * .86, W * .86); g.stroke(); png(n, c); }
   const g = document.createElement("canvas").getContext("2d"); g.font = "600 1000px 'Segoe UI'";
   files.widths = Array.from({ length: 95 }, (_, i) => Math.round(g.measureText(String.fromCharCode(32 + i)).width));
   return files;

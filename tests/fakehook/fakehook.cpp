@@ -23,6 +23,10 @@ float speedNow;        // forwards (+y)
 int frameCount, paceLines;
 bool loadingScreen, fadedOut;
 std::vector<std::string> drawn, notes, strokes, pictures;
+std::vector<std::pair<float, float>> drawnAt;
+bool hasMouse;
+float mouseX, mouseY;
+int mouseWheel, mouseButtons;
 std::string fields(const char* kind, std::initializer_list<float> v, uint32_t c, int i) {
     std::string s = kind;
     for (float f : v) s += "\t" + std::to_string(f);
@@ -89,6 +93,7 @@ void blockGameKey(int) {}
 void drawRect(float x, float y, float w, float h, uint32_t c) { strokes.push_back(fields("r", {x, y, w, h}, c, 0)); }
 void drawText(const char* t, float x, float y, float size, uint32_t c, int align) {
     drawn.push_back(t);
+    drawnAt.push_back({x, y + size * 0.73f});
     strokes.push_back(fields("t", {x, y, 0, size}, c, align) + "\t" + t);
 }
 int createTexture(const char* path) {
@@ -100,6 +105,13 @@ void drawImage(int i, float x, float y, float w, float h, float o) {
     strokes.push_back(fields("i", {x, y, w, h}, static_cast<uint32_t>(o * 255 + .5f), i) + "\t" + pictures[i]);
 }
 void showNotification(const char* t) { notes.push_back(t); }
+// The mouse for VicePeds's menu (see plugin/src/mouse.h).
+extern "C" __declspec(dllexport) int vicepedsTestMouse(float* x, float* y, int* wheel, int* buttons) {
+    if (!hasMouse) return 0;
+    *x = mouseX, *y = mouseY, *wheel = mouseWheel, *buttons = mouseButtons;
+    mouseWheel = 0;
+    return 1;
+}
 void logLine(const char* t) {
     if (strstr(t, "VicePeds: pace:")) ++paceLines;
     printf("    log: %s\n", t);
@@ -120,6 +132,7 @@ void start(uint64_t model) {
 void frames(int n) {
     while (n--) {
         drawn.clear();
+        drawnAt.clear();
         strokes.clear();
         for (void* f : fibers) SwitchToFiber(f);
         Sleep(2);
@@ -179,6 +192,30 @@ void dump(const wchar_t* path) {
     if (_wfopen_s(&f, path, L"wb")) return;
     for (const std::string& s : strokes) fprintf(f, "%s\n", s.c_str());
     fclose(f);
+}
+bool where(const char* text, float* x, float* y) {
+    for (size_t i = 0; i < drawn.size(); i++)
+        if (drawn[i] == text) return *x = drawnAt[i].first, *y = drawnAt[i].second, true;
+    return false;
+}
+void mouse(float x, float y, int wheel, int buttons) {
+    hasMouse = true;
+    mouseX = x, mouseY = y, mouseWheel += wheel, mouseButtons = buttons;
+    frames(3);
+}
+float listScroll(float* at) {
+    // The scroll bar: two thin rects of the same x and width, the second (the handle) shorter, inside the first.
+    float tx = -1, ty = 0, th = 0, best = -1;
+    for (const std::string& s : strokes) {
+        float x, y, w, h;
+        if (sscanf_s(s.c_str(), "r\t%f\t%f\t%f\t%f", &x, &y, &w, &h) != 4 || w > .01f || h < .03f) continue;
+        if (tx >= 0 && std::fabs(x - tx) < 1e-4f && h < th && y >= ty - 1e-4f) {
+            best = (y - ty) / std::max(1e-4f, th - h);
+            if (at) *at = x + w / 2;
+        }
+        tx = x, ty = y, th = h;
+    }
+    return best;
 }
 void print() { for (const std::string& d : drawn) printf("    | %s\n", d.c_str()); }
 }  // namespace fake

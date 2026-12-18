@@ -255,14 +255,15 @@ def main():
     bones_file = os.path.join(ROOT, "importer", "data", t["skeleton"])
     rest = writer.game_rest(bones_file)
     if a.own_skeleton:
-        if a.into != "jeans" or a.target != "jason" or not a.glb:
-            ap.error("--own-skeleton needs a character, --into jeans and --target jason")
+        if a.into != "jeans" or not a.glb:
+            ap.error("--own-skeleton needs a character and --into jeans")
         a.keep_shape = True
         with open(bones_file, encoding="utf-8") as f:
             bones = json.load(f)["bones"]
         own = skeleton.own_rest(a.glb, rest, bones)
-        fragment = f"{skeleton.FRAGMENTS}/{skeleton.SPARE}.zft"
-        e = next(json.loads(x) for x in v.run("--json", "ls", skeleton.FRAGMENTS).decode().splitlines() if f'"{skeleton.SPARE}"' in x)
+        spare = skeleton.SKELETONS[a.target]["spare"]
+        fragment = f"{skeleton.FRAGMENTS}/{spare}.zft"
+        e = next(json.loads(x) for x in v.run("--json", "ls", skeleton.FRAGMENTS).decode().splitlines() if f'"{spare}"' in x)
         fragment_data, fragment_virt = v.run("cat", fragment), e["virtual"]
         lent = skeleton.missing(bones, skeleton.tables(fragment_data, fragment_virt)[4])
     if a.test_shapes:
@@ -321,10 +322,12 @@ def main():
 
     # the carrier: every file and level of detail gets the character
     if a.into == "jeans":
-        if a.target != "jason":
-            raise SystemExit("--into jeans is Jason's (Lucia's own clothes aren't mapped yet)")
-        stems = [t["prefix"] + "_pantswork_mr1_000_regular_mw_long_full"]
-        template = t["prefix"] + "_pantsjeans_mr1_002_regular_mw_long_full"
+        if a.target == "jason":
+            stems = [t["prefix"] + "_pantswork_mr1_000_regular_mw_long_full"]
+            template = t["prefix"] + "_pantsjeans_mr1_002_regular_mw_long_full"
+        else:  # Lucia's slim jeans: her carrier, written from their own files
+            stems = [t["prefix"] + "_pantsjeans_fr1_001_slim_hw_long_full"]
+            template = stems[0]
     else:
         stems = [t["head"] + ("_eyes" if a.into == "eyes" else "")]
     heads = [n for (n, ty) in entries if ty == "zdd" and any(n in (st, st + "+hi", st + "+lo") for st in stems)]
@@ -415,15 +418,19 @@ def main():
             src = os.path.join(tmp, *entry.split("/")[1:]) + ".xml"
             src = src if os.path.exists(src) else os.path.join(tmp, "packs.rpf", *entry.split("/")[1:]) + ".xml"
         text = open(src, encoding="utf-8").read()
+        out = os.path.join(a.mod, *entry.split("/")) + ".xml"
+        if os.path.isfile(out):  # the other character's build went first: on top of its changes
+            text = open(out, encoding="utf-8").read()
+        dress = wardrobe.TARGETS[a.target]
         with tempfile.TemporaryDirectory() as folder:
             v.run("extract", "-o", folder, OUTFITS)
-            shared = wardrobe.shared_kits(folder, wardrobe.records(text.split("\n"))[0])
+            shared = wardrobe.shared_kits(folder, wardrobe.records(text.split("\n"))[0], own=dress["own"])
         print(f"outfits: {len(shared):,} kits and items are worn by other characters and stay as they are")
-        text, changed = wardrobe.redirect(text, a.kits, shared, images=bool(a.textures))
+        text, changed = wardrobe.redirect(text, a.kits, shared, carrier=dress["carrier"], pick=dress["lower"],
+                                          images=bool(a.textures), like=dress["like"])
         if a.hide_target:
-            text, variants, gone = wardrobe.hide_target(text, a.kits, shared)
+            text, variants, gone = wardrobe.hide_target(text, a.kits, shared, carrier=dress["carrier"], target=a.target)
             print(f"hiding the target: {variants} variants of the carrier's parent hide the body and head; {len(gone)} clothes items draw nothing")
-        out = os.path.join(a.mod, *entry.split("/")) + ".xml"
         os.makedirs(os.path.dirname(out), exist_ok=True)
         open(out, "w", encoding="utf-8", newline="\n").write(text)
         print(f"wardrobe: {len(changed)} trousers and shorts items now draw the carrier ({os.path.relpath(out, a.mod)})")
@@ -434,20 +441,24 @@ def main():
             raise SystemExit(f"the skeleton came out {off:.4f} m off")
         if a.body:
             whole = levels["+hi"]
-            height, half = solid_body.measure(whole, fragment_virt, data)
-            data = solid_body.fit(data, fragment_virt, whole, height)
+            height, half = solid_body.measure(whole, fragment_virt, data, a.target)
+            data = solid_body.fit(data, fragment_virt, whole, height, a.target)
             near, size = solid_body.check(data, fragment_virt, whole)
             if skeleton.check(data, fragment_virt, own) > 1e-3:
                 raise SystemExit("the hit shapes disturbed the skeleton")
-            scale, wide, mass = solid_body.capsule(height, half)
+            scale, wide, mass = solid_body.capsule(height, half, a.target)
             print(f"body: {height:.2f} m tall; hit shapes {size[0]:.2f} x {size[1]:.2f} x {size[2]:.2f} m hold {near:.0%} of the mesh; "
                   f"walks with a radius of {0.25 * wide:.2f} m and weighs {mass:.0f} kg")
             with tempfile.TemporaryDirectory() as tmp:
                 v.run("convert", "-o", tmp, solid_body.BOUNDS_ENTRY)
                 src = next(os.path.join(d, f) for d, _, fs in os.walk(tmp) for f in fs)
                 with open(src, encoding="utf-8") as f:
-                    text = solid_body.bounds(f.read(), height, half)
+                    text = f.read()
             out = os.path.join(a.mod, *solid_body.BOUNDS_ENTRY.split("/")) + ".xml"
+            if os.path.isfile(out):  # the other character's build went first
+                with open(out, encoding="utf-8") as f:
+                    text = f.read()
+            text = solid_body.bounds(text, height, half, a.target)
             os.makedirs(os.path.dirname(out), exist_ok=True)
             with open(out, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
@@ -459,10 +470,16 @@ def main():
             v.run("convert", "-o", tmp, skeleton.PEDS_ENTRY)
             src = next(os.path.join(d, f) for d, _, fs in os.walk(tmp) for f in fs)
             with open(src, encoding="utf-8") as f:
-                text = skeleton.redefine(f.read())
+                text = f.read()
+        peds = os.path.join(a.mod, *skeleton.PEDS_ENTRY.split("/")) + ".xml"
+        if os.path.isfile(peds):  # the other character's build went first
+            with open(peds, encoding="utf-8") as f:
+                text = f.read()
+        text = skeleton.redefine(text, a.target)
         if a.body:
-            text = solid_body.redefine(text)
-        with open(os.path.join(a.mod, *skeleton.PEDS_ENTRY.split("/")) + ".xml", "w", encoding="utf-8", newline="\n") as f:
+            text = solid_body.redefine(text, a.target)
+        os.makedirs(os.path.dirname(peds), exist_ok=True)
+        with open(peds, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         print(f"skeleton: {moved} bones moved to the character's lengths, within {off * 1000:.2f} mm")
     if a.textures:

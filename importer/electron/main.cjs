@@ -95,7 +95,7 @@ function runInstall(args, onStep, script = INSTALL) {
   });
 }
 
-async function game(sender, { action, name, bytes, own, body, replace }) {
+async function game(sender, { action, name, bytes, own, body, replace, slot }) {
   if (!["status", "install", "normal", "swap", "character"].includes(action)) return { error: "Unknown action" };
   if (action === "status") return runInstall(["status"], () => {});
   if (busy) return { error: "Another install is still running." };
@@ -103,6 +103,8 @@ async function game(sender, { action, name, bytes, own, body, replace }) {
   let folder = null;
   try {
     const args = action === "character" ? [] : [action];
+    const place = ["jason", "lucia"].includes(slot) ? [`--slot=${slot}`] : [];
+    if (action === "normal") args.push(...place);
     if (action === "install" || action === "character") {
       folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), "characterswap-"));
       const file = path.join(folder, "character.glb");
@@ -113,7 +115,10 @@ async function game(sender, { action, name, bytes, own, body, replace }) {
         if (to && !settings.isFolder(to)) return { error: `The folder for characters isn't there: ${to}. Choose another one in Settings.` };
         args.push("--to-game", ...(to ? [`--folder=${to}`] : []), ...(replace === true ? ["--replace"] : []));
       }
-      else if (own === true) args.push("--own-skeleton", ...(body === true ? ["--body"] : []));
+      else {
+        args.push(...place);
+        if (own === true) args.push("--own-skeleton", ...(body === true ? ["--body"] : []));
+      }
     }
     return await runInstall(args, (step) => sender.isDestroyed() || sender.send("game-step", step), action === "character" ? MAKE : INSTALL);
   } catch (e) {

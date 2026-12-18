@@ -298,6 +298,13 @@ def place_loader():
             if os.path.exists(dst + ".new"):
                 os.remove(dst + ".new")
             return False
+    try:  # where the game is, for a VODKA whose own settings the loader can't find (a launcher kept in a folder of its own)
+        note = os.path.join(FOLDER, "loader", "game.txt")
+        if not os.path.isfile(note) or open(note, encoding="utf-8").read().strip() != GAME:
+            with open(note, "w", encoding="utf-8") as f:
+                f.write(GAME + "\n")
+    except OSError:
+        pass
     return install.place_mod_loader(MODS)
 
 

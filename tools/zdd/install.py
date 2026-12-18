@@ -1,11 +1,15 @@
-"""Put a character into the game in Jason's place, take him out again, or bring the previous one back. The importer's
+"""Put a character into the game in Jason's place, Lucia's, or both (each its own), take them out again, or bring the
+previous ones back. The importer's
 Install window runs this; it also works by hand. Needs Pillow (so no -I).
 
     python install.py status
     python install.py install <character.glb, as the importer exports it> --name "Average Man"
                       add --own-skeleton to keep its proportions: Jason gets a skeleton with its bone lengths
                       and --body for hit shapes and a walking body of its size
-    python install.py normal      Jason as the game has him; the character is put on the shelf
+                      add --slot lucia for Lucia's place (the file must be fitted to her skeleton: female);
+                      the other place keeps its character
+    python install.py normal      Jason and Lucia as the game has them; the characters are put on the shelf
+    python install.py normal --slot lucia    only Lucia as the game has her; Jason keeps his character
     python install.py swap        the character on the shelf goes in, the one in the game goes on the shelf
 
 Writes one JSON object per line: {"step": ..., "text": ...} while it works, then {"done": ..., "status": ...} or
@@ -33,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 WORK = os.environ.get("CHARACTERSWAP_WORK") or os.path.join(ROOT, "work", "installer")  # another place, and another VODKA, for tests
-SHELF, BUILD, OLD = (os.path.join(WORK, n) for n in ("shelf", "build", "old"))
+SHELF, BUILD, OLD, SOURCES = (os.path.join(WORK, n) for n in ("shelf", "build", "old", "sources"))
 RECORD, SETTINGS = os.path.join(WORK, "installed.json"), os.path.join(WORK, "settings.json")
 VICERPF = os.path.join(ROOT, "external", "vicerpf", "target", "release", "vicerpf.exe")
 NAMES = os.path.join(ROOT, "tools", "data", "names.txt")
@@ -45,6 +49,10 @@ DATA = "data.rpf"  # and this one too, when it brings a body of its own size
 ALL = (*FILES, DATA)
 MODELS = "packs.rpf/packs/base/models/metapeds_player.rpf"
 KITS = "packs.rpf/packs/base/data/character_kits_streamed.zmt"
+WHO = {"jason": "Jason", "lucia": "Lucia"}
+SLOT_OF = {"male": "jason", "female": "lucia"}  # the importer's game skeleton, and whose place it fits
+CARRIERS = {"jason": "player_story000_01_pantswork_mr1_000_regular_mw_long_full",
+            "lucia": "player_story000_00_pantsjeans_fr1_001_slim_hw_long_full"}
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -109,16 +117,19 @@ CAMERA = os.path.join(os.path.dirname(RPF), "VicePeds.camera")
 
 
 def camera_profile(entry):
-    """Height in mm, archive size and Windows last-write time. Never use a stale profile."""
-    if not entry or not entry.get("height"):
+    """Jason's height in mm, archive size and Windows last-write time, then Lucia's height (0: no character in that
+    place). Never use a stale profile."""
+    slots = slots_of(entry)
+    mm = {t: round(slots[t]["height"] * 1000) if slots.get(t, {}).get("height") else 0 for t in WHO}
+    if not entry or not any(mm.values()):
         return "0 0 0\n"
     size, ns = entry["files"][PACKS]
-    return f"{round(entry['height'] * 1000)} {size} {ns // 100 + 116444736000000000}\n"
+    return f"{mm['jason']} {size} {ns // 100 + 116444736000000000} {mm['lucia']}\n"
 
 
-def carrier_height(root):
-    """The actual high-detail mesh for older installs and fits reskinned to Jason."""
-    part = f"{MODELS}/player_story000_01_pantswork_mr1_000_regular_mw_long_full+hi.zdd"
+def carrier_height(root, slot="jason"):
+    """The actual high-detail mesh for older installs and fits reskinned to the target."""
+    part = f"{MODELS}/{CARRIERS[slot]}+hi.zdd"
     data = vicerpf(["cat", part], root)
     def ptr(offset):
         return struct.unpack_from("<Q", data, offset)[0] - 0x50000000
@@ -185,13 +196,55 @@ def mine(here, rel):
     return bool(here) and here["files"].get(rel) == mark(at(RPF, rel))
 
 
+def slots_of(entry):
+    """Who is in whose place in a recorded install. One from before there were places is Jason's, with no source."""
+    if not entry:
+        return {}
+    return entry.get("slots") or {"jason": {"name": entry["name"], "height": entry.get("height")}}
+
+
+def source(meta):
+    """The kept copy of a place's character, or None."""
+    path = os.path.join(SOURCES, meta.get("source") or "-")
+    return path if meta.get("source") and os.path.isfile(path) else None
+
+
+def keep_source(glb):
+    """Keep a copy of a character's file, under its contents' hash, so that it can be built again next to the other."""
+    import hashlib
+    h = hashlib.sha1()
+    with open(glb, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    name = h.hexdigest()[:20] + ".glb"
+    os.makedirs(SOURCES, exist_ok=True)
+    if not os.path.isfile(os.path.join(SOURCES, name)):
+        shutil.copyfile(glb, os.path.join(SOURCES, name + ".new"))
+        os.replace(os.path.join(SOURCES, name + ".new"), os.path.join(SOURCES, name))
+    return name
+
+
+def tidy_sources():
+    """Delete kept copies that neither the installed characters nor the ones on the shelf use."""
+    r = load()
+    used = {m.get("source") for e in (r["installed"], r["shelf"]) for m in slots_of(e).values()}
+    for f in os.listdir(SOURCES) if os.path.isdir(SOURCES) else ():
+        if f not in used:
+            try:
+                os.remove(os.path.join(SOURCES, f))
+            except OSError:
+                pass
+
+
 def status():
     r, missing = load(), problems()
     here, shelf = r["installed"], r["shelf"]
     intact = whole(here, RPF)
     strange = [rel for rel in FILES if mark(at(RPF, rel)) and not mine(here, rel)]
+    slots = slots_of(here) if intact else {}
     return {
         "installed": here["name"] if intact else None,
+        "slots": {t: (slots[t]["name"] if t in slots else None) for t in WHO},
         "lost": bool(here) and not intact,  # recorded, but the files were changed or taken away
         "strange": strange,
         "old_game": intact and not missing and here.get("game") != game_mark(here["files"]),
@@ -334,10 +387,8 @@ def store_index(path):
 
 def verify(mod, staged):
     """Read the packed files back: the parts, the clothes list and the images are the ones built, the rest is the game's."""
-    from PIL import Image, ImageChops
     import solid_body
     import skeleton
-    import wardrobe
     folder = at(mod, MODELS)
     names = sorted(os.listdir(folder))
     for f in names:
@@ -364,12 +415,17 @@ def verify(mod, staged):
         for other in ("data.rpf/data/tune/playerinfo.zmt", "data.rpf/data/motiontaskdata.zmt"):
             if vicerpf(["cat", other], staged) != vicerpf(["cat", other]):
                 raise Stop(f"{other} should be the game's own, and it isn't")
-    bones = f"{skeleton.FRAGMENTS}/{skeleton.SPARE}.zft"
+    for spare, shared_name in ((k["spare"], k["shared"]) for k in skeleton.SKELETONS.values()):
+        verify_skeleton(mod, staged, f"{skeleton.FRAGMENTS}/{spare}.zft", f"{skeleton.FRAGMENTS}/{shared_name}.zft")
+    verify_images(mod, staged)
+
+
+def verify_skeleton(mod, staged, bones, shared):
+    import skeleton
     if os.path.isfile(at(mod, bones)):
         with open(at(mod, bones), "rb") as f:
             if vicerpf(["cat", bones], staged) != f.read()[16:]:
                 raise Stop("the skeleton didn't come back from the packed file as it was built")
-        shared = f"{skeleton.FRAGMENTS}/{skeleton.SHARED}.zft"
         if vicerpf(["cat", shared], staged) != vicerpf(["cat", shared]):
             raise Stop("the skeleton everyone else uses should be the game's own, and it isn't")
         with tempfile.TemporaryDirectory(dir=WORK) as tmp:
@@ -378,6 +434,11 @@ def verify(mod, staged):
             with open(at(mod, skeleton.PEDS_ENTRY) + ".xml", encoding="utf-8") as want, open(back[0], encoding="utf-8") as got:
                 if want.read() != got.read():
                     raise Stop("the list of people didn't come back from the packed file as it was built")
+
+
+def verify_images(mod, staged):
+    from PIL import Image, ImageChops
+    import wardrobe
     sizes, keys, count = store_index(at(staged, STORE))
     if (sizes, keys, count) != store_index(at(GAME, STORE)):
         raise Stop("the packed texture store doesn't hold the game's images")
@@ -417,17 +478,50 @@ def model_info(glb):
     return {}
 
 
-def install(glb, name, own=False, fitted=False):
-    fitted = fitted and own  # a character fitted to Jason has his body
-    files = ALL if fitted else FILES
+def install(glb, name, own=False, fitted=False, slot=None):
+    """Put the character in GLB in its place (Jason's or Lucia's, from the skeleton it was fitted to); the other place
+    keeps the character it has."""
+    fitted = fitted and own  # a character fitted to the target has its body
     missing = problems()
     if missing:
         raise Stop(missing[0]["text"])
     info = model_info(glb)
     target = info.get("target")
-    if target != "male":
-        raise Stop("Only Jason can be replaced so far. Set Game skeleton to male and install again." if target else
-                   "Open this file in the importer and install it from there.")
+    if target not in SLOT_OF:
+        raise Stop("Open this file in the importer and install it from there.")
+    if slot and SLOT_OF[target] != slot:
+        raise Stop(f"This file was fitted to {WHO[SLOT_OF[target]]}'s skeleton, so it can't go in {WHO[slot]}'s place. "
+                   f"Set Game skeleton to {'female' if slot == 'lucia' else 'male'} and install again.")
+    slot = SLOT_OF[target]
+    r = load()
+    here = r["installed"] if whole(r["installed"], RPF) else None
+    plan = {t: (source(m), m) for t, m in slots_of(here).items() if t != slot}
+    plan[slot] = (glb, {"name": name + (OWN if own else ""), "own": own, "fitted": fitted, "height": info.get("height")})
+    build_and_place(plan)
+
+
+def remove(slot):
+    """Take the character out of one place; the other keeps its own."""
+    r = load()
+    here = r["installed"] if whole(r["installed"], RPF) else None
+    slots = slots_of(here)
+    if slot not in slots:
+        raise Stop(f"There is no character from VicePeds in {WHO[slot]}'s place.")
+    plan = {t: (source(m), m) for t, m in slots.items() if t != slot}
+    if not plan:
+        exchange(None, None)
+    else:
+        build_and_place(plan)
+
+
+def build_and_place(plan):
+    """Build every place in PLAN ({slot: (its .glb, what is known of it)}) into one set of files and put them in."""
+    for t, (glb, meta) in plan.items():
+        if not glb:
+            raise Stop(f"{meta['name']} is in {WHO[t]}'s place from before VicePeds kept a copy of each character, so it can't "
+                       f"be built again next to the new one. Install {meta['name']} once more in {WHO[t]}'s place, then this one.")
+    fitted = any(meta.get("fitted") for _, meta in plan.values())
+    files = ALL if fitted else FILES
     check_place(load(), files)
     if running():
         raise Stop("The game is open. Close it, then install.")
@@ -437,14 +531,31 @@ def install(glb, name, own=False, fitted=False):
         if free < need:
             raise Stop(f"This needs {need / 2**30:.0f} GB free on drive {os.path.abspath(folder)[:2]}, and it has {free / 2**30:.1f} GB.")
     clear(BUILD)
-    atlas, mod, staged = (os.path.join(BUILD, n) for n in ("atlas", "mod", "staged"))
+    mod, staged = (os.path.join(BUILD, n) for n in ("mod", "staged"))
     os.makedirs(BUILD)
+    order = [t for t in WHO if t in plan]  # Jason first: Lucia's build goes on top of his
     try:
-        say(step="textures", text="Combining the textures")
-        tool([os.path.join(HERE, "atlas.py"), os.path.abspath(glb), atlas])
-        say(step="model", text="Building the game's model files")
-        tool([os.path.join(HERE, "build.py"), "--textures", atlas, "--target", "jason", "--into", "jeans", "--game", GAME,
-              "--mod", mod, "--vicerpf", VICERPF, *(["--own-skeleton"] if own else []), *(["--body"] if fitted else [])], isolated=True)
+        for t in order:
+            glb, meta = plan[t]
+            atlas = os.path.join(BUILD, "atlas_" + t)
+            region = "full" if len(order) == 1 else "top" if t == "jason" else "bottom"
+            say(step="textures", text=f"Combining the textures ({WHO[t]})")
+            tool([os.path.join(HERE, "atlas.py"), os.path.abspath(glb), atlas, "--region", region])
+            say(step="model", text=f"Building the game's model files ({WHO[t]})")
+            tool([os.path.join(HERE, "build.py"), "--textures", atlas, "--target", t, "--into", "jeans", "--game", GAME,
+                  "--mod", mod, "--vicerpf", VICERPF, *(["--own-skeleton"] if meta.get("own") else []),
+                  *(["--body"] if meta.get("fitted") else [])], isolated=True)
+        if len(order) == 2:  # both share the two images: his half and hers
+            from PIL import Image
+            import wardrobe
+            store = at(mod, STORE)
+            for picture, key in (("colour.png", wardrobe.COLOUR), ("normal.png", wardrobe.NORMAL)):
+                with Image.open(os.path.join(BUILD, "atlas_jason", picture)) as top, \
+                        Image.open(os.path.join(BUILD, "atlas_lucia", picture)) as bottom:
+                    both = top.convert("RGB")
+                    half = both.height // 2
+                    both.paste(bottom.convert("RGB").crop((0, half, both.width, both.height)), (0, half))
+                    both.save(os.path.join(store, key + ".png"))
         said = vicerpf(["mod", "check", GAME, mod]).decode(errors="replace")
         if not re.search(r"\b0 errors, 0 warnings", said):
             raise Stop("The built files didn't pass the check: " + said.strip()[-300:])
@@ -455,10 +566,17 @@ def install(glb, name, own=False, fitted=False):
                 raise Stop(f"The archive tool didn't write {rel}")
         say(step="check", text="Reading everything back to check it")
         verify(mod, staged)
-        height = info.get("height") if own else None
-        if type(height) not in (float, int) or not 0.1 <= height <= 100:
-            height = carrier_height(staged)
-        exchange({"height": height, "name": name + (OWN if own else ""), "game": game_mark(files), "time": time.strftime("%Y-%m-%d %H:%M"),
+        slots = {}
+        for t in order:
+            glb, meta = plan[t]
+            height = meta.get("height") if meta.get("own") else None
+            if type(height) not in (float, int) or not 0.1 <= height <= 100:
+                height = carrier_height(staged, t)
+            slots[t] = {"name": meta["name"], "own": bool(meta.get("own")), "fitted": bool(meta.get("fitted")),
+                        "height": height, "source": keep_source(glb)}
+        name = slots["jason"]["name"] if order == ["jason"] else " and ".join(f"{slots[t]['name']} as {WHO[t]}" for t in order)
+        exchange({"height": slots["jason"]["height"] if "jason" in slots else None, "name": name, "slots": slots,
+                  "game": game_mark(files), "time": time.strftime("%Y-%m-%d %H:%M"),
                   "files": {rel: mark(at(staged, rel)) for rel in files}}, staged)
         if not place_mod_loader():
             raise Stop("The character is in place, but the game needs vicerpf_mods.dll in VODKA's mods folder to show it. It comes with the VicePeds mod.")
@@ -467,6 +585,7 @@ def install(glb, name, own=False, fitted=False):
             clear(BUILD)
         except OSError:
             pass  # cleared the next time
+        tidy_sources()
 
 
 def main():
@@ -479,7 +598,9 @@ def main():
     p.add_argument("--own-skeleton", action="store_true")
     p.add_argument("--body", action="store_true")
     p.add_argument("--name", required=True)
-    sub.add_parser("normal")
+    p.add_argument("--slot", choices=sorted(WHO))
+    p = sub.add_parser("normal")
+    p.add_argument("--slot", choices=sorted(WHO), help="only this place; the other keeps its character")
     sub.add_parser("swap")
     p = sub.add_parser("adopt", help="record files that were installed by hand as this character")
     p.add_argument("--name", required=True)
@@ -496,7 +617,9 @@ def main():
             except OSError:
                 raise Stop("Another install is still running.")
         if a.do == "install":
-            install(a.glb, a.name, a.own_skeleton, a.body)
+            install(a.glb, a.name, a.own_skeleton, a.body, a.slot)
+        elif a.do == "normal" and a.slot:
+            remove(a.slot)
         elif a.do == "normal":
             r = load()
             if not whole(r["installed"], RPF):

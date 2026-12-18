@@ -196,6 +196,8 @@
   #helpBox td { padding: 5px 0; color: var(--soft); } #helpBox td:first-child { width: 120px; }
   #gameBox p { margin: 0 0 14px; color: var(--soft); overflow-wrap: anywhere; }
   #gameBox p:empty { display: none; }
+  #gameSlotRow { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; color: var(--soft); }
+  #gameSlotRow .seg { border-right: 0; } #gameSlotRow .seg button { min-width: 86px; }
   #gameBox p b { color: var(--text); font-weight: 600; }
   #gameBox p.small { color: var(--dim); font-size: 12px; } #gameBox p.small b { color: var(--soft); }
   #gameBox #gameTall { font-size: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(255, 191, 143, .12); color: #ffd9bd; }
@@ -252,7 +254,7 @@
     <button id="fixTextures" disabled title="Put the right images on the model: from image files, or from the Blender file it came from (X)">Fix textures</button>
     <h2>Fit</h2>
     <ul id="report" class="list"></ul>
-    <div class="note"><b>Install</b> puts the fitted character in Jason's place, with its own textures. The same window brings
+    <div class="note"><b>Install</b> puts the fitted character in Jason's or Lucia's place, with its own textures. The same window brings
       normal Jason back. Lucia can't be replaced yet. <b>Save as new character</b>, in that window too, adds him to the game as
       someone new.</div>
   </aside>
@@ -385,14 +387,15 @@
 </div></div>
 <div id="gameBox"><div class="card"><h3>Install into game</h3>
   <p id="gameNow"></p>
+  <div id="gameSlotRow">Put in the place of <div class="seg" id="gameSlot"><button data-slot="jason">Jason</button><button data-slot="lucia">Lucia</button></div></div>
   <label id="gameNameRow">Name <input id="gameName" maxlength="60" spellcheck="false"></label>
   <label id="gameOwnRow" class="check"><input id="gameOwn" type="checkbox" checked> <span><b>Keep the model's own proportions</b><br>Gives
-    Jason a skeleton with this model's bone lengths, instead of reshaping the model to fit Jason's. Best for models built very
-    differently from him.</span></label>
+    the character a skeleton with this model's bone lengths, instead of reshaping the model to fit the game character's. Best
+    for models built very differently.</span></label>
   <label id="gameBodyRow" class="check"><input id="gameBody" type="checkbox" checked> <span><b>Collision that fits the model</b><br>A
-    small model gets a small body to hit and to fit through gaps, and a giant a big one. Off: Jason's own size. Needs the model's
-    own proportions.</span></label>
-  <p id="gameNewRow" class="small"><b>Install</b> puts the character in Jason's place. <b>Save as new character</b> makes a new person
+    small model gets a small body to hit and to fit through gaps, and a giant a big one. Off: the game character's own size. Needs
+    the model's own proportions.</span></label>
+  <p id="gameNewRow" class="small"><b>Install</b> puts the character in Jason's or Lucia's place; the other one keeps the character they have. <b>Save as new character</b> makes a new person
     instead: a file in the game's Custom Characters folder, which the game loads when it starts. Nobody is replaced, you can have
     many, and the two options above don't matter: a new character always keeps the model's own proportions.</p>
   <p id="gameTall" class="hidden"></p>

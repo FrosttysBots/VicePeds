@@ -4,9 +4,9 @@
 
 int wmain(int argc, wchar_t** argv) {
     if (argc == 2) {
-        const float h = follow::readHeight(std::wstring(argv[1]) + L"\\");
-        printf("Profile height %.3f m\n", h);
-        return h > 0 ? 0 : 1;
+        const auto h = follow::readHeights(std::wstring(argv[1]) + L"\\");
+        printf("Profile heights %.3f m %.3f m\n", h.jason, h.lucia);
+        return h.jason > 0 || h.lucia > 0 ? 0 : 1;
     }
     const Vector3 root{10, 20, 6}, cam{10.5f, 17, 7};
     Vector3 at;

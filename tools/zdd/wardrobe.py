@@ -30,6 +30,10 @@ OWN_OUTFITS = "player_story000_01.zkit"  # Jason's own file among the outfit fil
 # An item's _0xE13EBAF8 picks its look (colours and pattern) for the compound textures of the kit it draws: base
 # kits leave it 0, every item sets one. Seen in game: redirected items each kept their own look on the jeans.
 LOOK_OF = "0B1BCE4D"  # the jeans item Jason owns, whose look (blue denim) is the one tested in game
+# Lucia's side (2026-12-18): her slim jeans CFCE184C are named by no outfit file but her own... by none at all, and their
+# kit already has the hider below as parent and the carrier's two variants. They are her carrier, drawn from their own
+# files (no template). Women wear dresses, skirts and swimsuits with no trousers: those draw the carrier too.
+LOWER_F = re.compile(r"^(?:player_story000_00_)?(?:pants|shorts|skirt|basebottoms|dress|shirtdress|fullbody|swimsuit)[a-z]*_fr1_")
 
 
 def records(lines):
@@ -135,7 +139,7 @@ def wear_like(lines, carrier=CARRIER, like=CARRIER_LIKE):
             lines[i] = lines[i].replace(old, new)
 
 
-def redirect(xml_text, kits_json, shared, carrier=CARRIER, pick=LOWER, look_of=LOOK_OF, images=False):
+def redirect(xml_text, kits_json, shared, carrier=CARRIER, pick=LOWER, look_of=LOOK_OF, images=False, like=CARRIER_LIKE):
     """The XML with every item that draws a piece `pick` matches given `carrier` as its parent, and a list of
     (item, the piece it drew). With look_of, every item that then draws the carrier (those, and the carrier's own
     items) also takes that item's look, so all of them show one texture. Items in `shared` are left alone. With `images` the
@@ -146,7 +150,10 @@ def redirect(xml_text, kits_json, shared, carrier=CARRIER, pick=LOWER, look_of=L
         raise ValueError(f"the carrier kit {carrier} is not in the file")
     if carrier in shared:
         raise ValueError(f"other characters wear the carrier kit {carrier}")
-    (wear_images if images else wear_like)(lines, carrier)
+    if images:
+        wear_images(lines, carrier)
+    elif like:
+        wear_like(lines, carrier, like)
 
     def drawn(kid):
         seen = set()
@@ -203,6 +210,20 @@ WORN = re.compile(r"^(?:player_story000_01_|s01_|cs_jason_)?(?:tshirt|shirt|tank
                   r"shoes|boots|socks|gloves|hat|shades|specs|necklace|bracelet|watch|rings|chesthair|bodyhair|undies)[a-z]*_mr1_")
 
 
+WORN_F = re.compile(r"^(?:player_story000_00_|s00_|cs_lucia_)?(?:tshirt|shirt(?!dress)|tanktop|sweatshirt|hoodie|jacket|gilet|vest|"
+                    r"basetops|bra|bodice|lingerie|undies|shoes|boots|socks|gloves|hat|shades|specs|necklace|bracelet|watch|"
+                    r"rings|bodyhair|bodychains|fingernails|toenails)[a-z]*_fr1_")
+NOTHING_F = "88A9469C"  # a women's base kit that draws the invisible piece (43 items have it already)
+
+# Each target's wardrobe: carrier kit, the kit its cloth is copied from (None: its own), outfit file, what draws the
+# carrier, what draws nothing, and the invisible kit.
+TARGETS = {
+    "jason": {"carrier": CARRIER, "like": CARRIER_LIKE, "own": OWN_OUTFITS, "lower": LOWER, "worn": WORN, "nothing": NOTHING},
+    "lucia": {"carrier": "CFCE184C", "like": None, "own": "player_story000_00.zkit", "lower": LOWER_F, "worn": WORN_F,
+              "nothing": NOTHING_F},
+}
+
+
 def record(lines, kid):
     """(first, last) line of a kit's record."""
     for i, line in enumerate(lines):
@@ -213,7 +234,7 @@ def record(lines, kid):
     raise ValueError(f"kit {kid} is not in the file")
 
 
-def hide_target(xml_text, kits_json, shared, carrier=CARRIER):
+def hide_target(xml_text, kits_json, shared, carrier=CARRIER, target="jason"):
     """The XML in which wearing the carrier hides the wearer's head, hair, beard and skin, and every wardrobe item of
     men's tops, shoes, hats, eyewear and jewellery that no other character wears (`shared`) draws nothing. Tops have
     no regions, so a top he shares with others shows over the character. Values only. Returns it, the number of variants
@@ -227,11 +248,22 @@ def hide_target(xml_text, kits_json, shared, carrier=CARRIER):
             raise ValueError(f"kit {kid} has parent {parent}, not {old}")
         lines[line] = re.sub(r"0x[0-9A-Fa-f]{8}<", f"0x{new}<", lines[line])
 
-    users = [k for k, (_, parent) in recs.items() if parent == HIDER]
-    if users != [HIDER_USER] or recs[HIDER][1] != "00000000" or HIDER in shared:
-        raise ValueError(f"kit {HIDER} is used by {users}: not the file this was made for")
-    reparent(HIDER_USER, HIDER, HIDER_TWIN)
-    reparent(carrier, CARRIER_PARENT, HIDER)
+    # The hider's users: Lucia's jeans as the game has it; Jason's carrier when he is in; both when both are. Built
+    # Jason first: his build hands her jeans to the twin, hers takes them back (they are her carrier).
+    users = {k for k, (_, parent) in recs.items() if parent == HIDER}
+    if not users <= {HIDER_USER, CARRIER} or recs[HIDER][1] != "00000000" or HIDER in shared:
+        raise ValueError(f"kit {HIDER} is used by {sorted(users)}: not the file this was made for")
+    if target == "jason":
+        if HIDER_USER in users:
+            reparent(HIDER_USER, HIDER, HIDER_TWIN)
+        if carrier not in users:
+            reparent(carrier, CARRIER_PARENT, HIDER)
+    else:
+        if carrier != HIDER_USER:
+            raise ValueError(f"Lucia's carrier is {HIDER_USER}, not {carrier}")
+        if carrier not in users:
+            reparent(carrier, HIDER_TWIN, HIDER)
+    worn, nothing = TARGETS[target]["worn"], TARGETS[target]["nothing"]
     first, last = record(lines, HIDER)
     variants, i = 0, first
     while i < last:
@@ -258,14 +290,14 @@ def hide_target(xml_text, kits_json, shared, carrier=CARRIER):
 
     hidden = []
     for kid, (line, parent) in recs.items():
-        if line is None or parent in ("00000000", NOTHING) or kid in names or kid in shared:
+        if line is None or parent in ("00000000", nothing) or kid in names or kid in shared:
             continue
         seen, at = set(), kid
         while at not in names and at in recs and at not in seen:
             seen.add(at)
             at = recs[at][1]
-        if WORN.search(names.get(at, "")):
-            reparent(kid, parent, NOTHING)
+        if worn.search(names.get(at, "")):
+            reparent(kid, parent, nothing)
             hidden.append((kid, names[at]))
     return "\n".join(lines), variants, hidden
 

@@ -31,6 +31,12 @@ JASON = 1.83           # metres
 CAPSULE = "0x0B57B5CA"  # Jason's walking capsule
 SPARE = "0xF0542A15"    # one of the same kind that no one in metapeds.zmt names
 CAPSULE_FIELD = "_0xD6ECDA08"
+# Each target's body: height, walking capsule, the unused line of the same kind it gets, chest half-width and depth,
+# and weight. Lucia's capsule 0xE350F485 is shared by 2 people; 0x5BCA53D8 is named by nobody (2026-12-18).
+BODIES = {
+    "jason": {"height": JASON, "capsule": CAPSULE, "spare": SPARE, "chest": (0.2, 0.14), "mass": 97.0},
+    "lucia": {"height": 1.718, "capsule": "0xE350F485", "spare": "0x5BCA53D8", "chest": (0.17, 0.12), "mass": 60.0},
+}
 # the fields' names, found by hashing (joaat with capitals kept); the two without one go with Radius in every animal
 RADII = {"_0xBB6AF9A2": "Radius", "_0xBCA427AD": "(radius)", "_0x111E1C4B": "RadiusWalking", "_0x2ED1DBAF": "RadiusRunning",
          "_0xA017B56C": "RadiusCrouched", "_0xD8258606": "RadiusProne", "_0xF40678C1": "RadiusInCover", "_0x81347F84": "(radius)",
@@ -148,10 +154,10 @@ def sizes(shapes, ch):
     return out
 
 
-def fit(data, virt, ch, height):
+def fit(data, virt, ch, height, target="jason"):
     """The fragment DATA (with the character's bones already in place) with hit shapes the size of the mesh CH."""
     s = Shapes(data, virt)
-    out, scale = bytearray(data), height / JASON
+    out, scale = bytearray(data), height / BODIES[target]["height"]
     meshes = sizes(s, ch)
     for g, mesh in enumerate(meshes):
         mine = [x for x in s.items if x["group"] == g]
@@ -292,7 +298,7 @@ def check(data, virt, ch):
     return near / some, [high[k] - low[k] for k in range(3)]
 
 
-def measure(ch, virt, data):
+def measure(ch, virt, data, target="jason"):
     """The character's height, and how wide its trunk is against the hit shapes of Jason's."""
     z = [p[2] for p in ch.positions]
     height = max(z) - min(z)
@@ -304,19 +310,21 @@ def measure(ch, virt, data):
             m = s.world[s.groups[g]]
             corners = [turn(m, [meshes[g][i >> k & 1][k] for k in range(3)]) for i in range(8)]
             wide.append([(max(c[k] for c in corners) - min(c[k] for c in corners)) / 2 for k in range(2)])
-    half = max((w[0] for w in wide), default=0.2 * height / JASON), max((w[1] for w in wide), default=0.14 * height / JASON)
+    base, chest = BODIES[target]["height"], BODIES[target]["chest"]
+    half = max((w[0] for w in wide), default=chest[0] * height / base), max((w[1] for w in wide), default=chest[1] * height / base)
     return height, half
 
 
-def capsule(height, half):
-    """Jason's walking capsule at this size: how much wider and taller, and how heavy."""
-    scale = height / JASON
+def capsule(height, half, target="jason"):
+    """The target's walking capsule at this size: how much wider and taller, and how heavy."""
+    b = BODIES[target]
+    scale = height / b["height"]
     # his chest is about 0.2 m to each side and 0.14 m deep, and his capsule 0.25 m
-    wide = clamp((half[0] / 0.2 + half[1] / 0.14) / 2, 0.6 * scale, 1.4 * scale)
-    return scale, wide, clamp(97 * scale ** 3, 5.0, 2000.0)
+    wide = clamp((half[0] / b["chest"][0] + half[1] / b["chest"][1]) / 2, 0.6 * scale, 1.4 * scale)
+    return scale, wide, clamp(b["mass"] * scale ** 3, 5.0, 2000.0)
 
 
-def bounds(xml, height, half):
+def bounds(xml, height, half, target="jason"):
     """pedbounds.zmt's XML with the spare line holding Jason's capsule at the character's size."""
     parts = re.split(r"(?=    <Item type=)", xml)
     def line(name):
@@ -324,16 +332,16 @@ def bounds(xml, height, half):
         if len(at) != 1:
             raise SystemExit(f"the list of bodies holds {name} {len(at)} times")
         return at[0]
-    jason, spare = line(CAPSULE), line(SPARE)
+    jason, spare = line(BODIES[target]["capsule"]), line(BODIES[target]["spare"])
     field = re.compile(r"^(      <(_0x[0-9A-F]{8})>)([^<]*)(</_0x[0-9A-F]{8}>)$", re.M)
     have, want = dict((m[2], m[3]) for m in field.finditer(parts[jason])), [m[2] for m in field.finditer(parts[spare])]
     if list(have) != want or re.search(r"type=\"(\w+)\"", parts[jason])[1] != re.search(r"type=\"(\w+)\"", parts[spare])[1]:
         raise SystemExit("the two bodies don't have the same fields")
-    scale, wide, mass = capsule(height, half)
+    scale, wide, mass = capsule(height, half, target)
 
     def lifted(v):  # about the ground
         return (v + 1) * scale - 1
-    new = dict(have, **{"_0xACEC22BE": SPARE})
+    new = dict(have, **{"_0xACEC22BE": BODIES[target]["spare"]})
     for k in RADII:
         new[k] = max(float(have[k]) * wide, 0.04)
     for k in HEIGHTS:
@@ -348,14 +356,15 @@ def bounds(xml, height, half):
     return "".join(parts)
 
 
-def redefine(xml):
+def redefine(xml, target="jason"):
     """metapeds.zmt's XML (from skeleton.redefine) with the target on the spare capsule."""
+    CAPSULE, SPARE, who = BODIES[target]["capsule"], BODIES[target]["spare"], skeleton.SKELETONS[target]["target"]  # noqa: N806
     if f"<{CAPSULE_FIELD}>{SPARE}<" in xml:
         raise SystemExit("someone uses the spare body")
     lines, mine, done = xml.split("\n"), False, 0
     for i, line in enumerate(lines):
         if "<_0xACEC22BE>" in line:
-            mine = f"<_0xACEC22BE>{skeleton.TARGET}<" in line
+            mine = f"<_0xACEC22BE>{who}<" in line
         elif mine and f"<{CAPSULE_FIELD}>{CAPSULE}<" in line:
             lines[i] = line.replace(CAPSULE, SPARE)
             done += 1
