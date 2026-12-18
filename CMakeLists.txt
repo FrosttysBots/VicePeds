@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(VicePeds CXX RC)
+project(VicePeds C CXX RC)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "ViceHook plugins are x64 only")
@@ -18,6 +18,8 @@ endif()
 add_library(VicePeds SHARED
   plugin/src/main.cpp
   plugin/src/swap.cpp
+  plugin/src/phone.cpp
+  plugin/src/lead.cpp
   plugin/src/preview.cpp
   plugin/src/follow.cpp
   plugin/src/movement.cpp
@@ -32,7 +34,18 @@ add_library(VicePeds SHARED
   plugin/src/art.rc)
 set_target_properties(VicePeds PROPERTIES SUFFIX ".asi")
 target_include_directories(VicePeds PRIVATE "${VICEHOOK_SDK}/inc")
+# MinHook, for lead.cpp: the same release vicerpf_mods uses.
+include(FetchContent)
+FetchContent_Declare(minhook GIT_REPOSITORY https://github.com/TsudaKageyu/minhook.git GIT_TAG v1.3.3)
+FetchContent_GetProperties(minhook)
+if(NOT minhook_POPULATED)
+  FetchContent_Populate(minhook)  # v1.3.3 has no CMake build of its own
+endif()
+add_library(minhook STATIC ${minhook_SOURCE_DIR}/src/buffer.c ${minhook_SOURCE_DIR}/src/hook.c
+  ${minhook_SOURCE_DIR}/src/trampoline.c ${minhook_SOURCE_DIR}/src/hde/hde64.c)
+target_include_directories(minhook PUBLIC ${minhook_SOURCE_DIR}/include)
 target_link_libraries(VicePeds PRIVATE "${VICEHOOK_SDK}/lib/ViceHook.lib")
+target_link_libraries(VicePeds PRIVATE minhook)
 target_compile_definitions(VicePeds PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(VicePeds PRIVATE /W4 /WX /utf-8)
 

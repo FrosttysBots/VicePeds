@@ -13,6 +13,7 @@ Take-Two Interactive. This project isn't connected to them or endorsed by them.
 | [GTA VI NativeDB](https://github.com/modpapi/scripthook-vi) from ScriptHook VI | names and numbers of the game's functions, through ViceHook's `natives.h` (adapted by ViceHook) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [vicerpf](https://github.com/0x000NULL/vicerpf) by Ethan Aldrich | `vicerpf.exe`, `vicerpf_mods.dll` and the reader inside `CustomCharacters.exe`, **changed** by [patches/](patches) | MIT |
 | forge9, bcpack-rs, MinHook | inside vicerpf, see below | MIT, MIT, BSD 2-Clause |
+| [MinHook](https://github.com/TsudaKageyu/minhook) v1.3.3 | `VicePeds.asi` (the phone fix in `plugin/src/lead.cpp`); its licence is below | BSD 2-Clause |
 | The Rust crates in those programs | see [licenses/rust-crates.txt](licenses/rust-crates.txt) | each its own |
 | [ViceViewerVI](https://github.com/rpfexplorer/ViceViewerVI) | part of the name list `tools/data/names.txt` | MIT |
 | [three.js](https://threejs.org) and the fflate it carries | the importer's 3D view and model readers | MIT |

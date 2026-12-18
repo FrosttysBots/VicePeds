@@ -30,6 +30,8 @@
 #include "search.h"
 #include "style.h"
 #include "swap.h"
+#include "phone.h"
+#include "lead.h"
 #include "util.h"
 #include "welcome.h"
 
@@ -1549,6 +1551,7 @@ void scriptMain() {
     indexCharacters();
     g_keyCount = 0;  // keys pressed before the pages existed
     swap::recall();
+    lead::install();
     for (;;) {
         g_searching = !g_stack.empty() && g_stack.back() == g_searchPage;
         mouse::want(!g_stack.empty() && g_mouseOn);
@@ -1594,6 +1597,8 @@ void scriptMain() {
         }
         preview::setTurning(turn);
         welcomeTick();
+        lead::tick(swap::isChanged());
+        phone::tick(swap::isChanged() && !lead::covers());  // a phone app in a swapped ped crashes the game without lead
         if (!g_stack.empty()) {
             for (const Bind& b : g_binds) blockGameKey(static_cast<int>(b.key));
             draw();
@@ -1608,14 +1613,20 @@ void scriptMain() {
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         scriptRegister(module, scriptMain);
         scriptRegister(module, preview::scriptMain);  // its own script: spawning waits frames, the menu doesn't
         scriptRegister(module, probe::scriptMain);    // its own script: a fault in the game stops only the probe
         keyboardHandlerRegister(onKey);
+        // The game's code mustn't jump into an unloaded plugin: lead's hook comes off before a reload (ViceHook newer
+        // than 0.9.1 says when), else as the plugin is unloaded. At the game's exit nothing is unloaded.
+        if (const HMODULE hook = GetModuleHandleW(L"ViceHook.dll"))
+            if (const auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(GetProcAddress(hook, "unloadHandlerRegister")))
+                reg(module, lead::remove);
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (!exiting) lead::remove();
         keyboardHandlerUnregister(onKey);
         scriptUnregister(module);
     }
