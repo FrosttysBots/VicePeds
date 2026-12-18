@@ -61,16 +61,22 @@ function useWork(from) {
 
 // ---------- the game and VODKA ----------
 // install.py looks for both the same way (settings()); what is chosen here goes to it in the environment.
-function launcherGame() {
+function launcherPath(key) {
   try {
-    const at = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || "", "app.skuza.vodka", "launcher-config.json"), "utf8")).paths.gameDir;
+    const at = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || "", "app.skuza.vodka", "launcher-config.json"), "utf8")).paths[key];
     return typeof at === "string" && at ? at : null;
   } catch {
     return null;
   }
 }
+const launcherGame = () => launcherPath("gameDir");
+// The folder of the vodka.exe the launcher starts: a VODKA unzipped somewhere else than %LOCALAPPDATA%\VODKA.
+function launcherVodka() {
+  const exe = launcherPath("larpExe");
+  return exe && isFolder(path.join(path.dirname(exe), "mods")) ? path.dirname(exe) : null;
+}
 const gameFolder = () => process.env.CHARACTERSWAP_GAME || get().game || launcherGame() || "C:\\Games\\GTA6\\GTA6 Xbox";
-const vodkaFolder = () => process.env.CHARACTERSWAP_VODKA || get().vodka || path.join(process.env.LOCALAPPDATA || "", "VODKA");
+const vodkaFolder = () => process.env.CHARACTERSWAP_VODKA || get().vodka || launcherVodka() || path.join(process.env.LOCALAPPDATA || "", "VODKA");
 const hasGame = (p) => isFile(path.join(p, "packs.rpf")) && isFile(path.join(p, "game_scarlett_master.exe"));
 const forTools = () => ({ ...process.env, ...(get().game ? { CHARACTERSWAP_GAME: gameFolder() } : {}), ...(get().vodka ? { CHARACTERSWAP_VODKA: vodkaFolder() } : {}) });
 

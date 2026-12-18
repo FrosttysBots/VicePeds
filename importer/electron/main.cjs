@@ -49,15 +49,15 @@ let busy = false; // an install, restore or swap is running: the window stays op
 
 function findPython() {
   if (python) return python;
-  let found = false;
+  let found = null;
   for (const cmd of [["python"], ["py", "-3"]]) {
     const run = (code) => spawnSync(cmd[0], [...cmd.slice(1), "-c", code], { windowsHide: true, timeout: 20000 });
     if (run("import sys; assert sys.version_info >= (3, 10)").status !== 0) continue;
-    found = true;
+    found = found || cmd;
     if (run("import PIL.Image").status === 0) return (python = cmd);
   }
   throw new Error(
-    found ? "Python needs its picture library, Pillow. In a terminal, run: python -m pip install pillow" : "Installing needs Python 3.10 or newer, from python.org. Export works without it.",
+    found ? `Python needs its picture library, Pillow. In a terminal, run: ${found.join(" ")} -m pip install pillow` : "Installing needs Python 3.10 or newer, from python.org. Export works without it.",
   );
 }
 

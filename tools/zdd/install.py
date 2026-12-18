@@ -73,8 +73,12 @@ def settings():
     out = {"game": r"C:\Games\GTA6\GTA6 Xbox", "vodka": os.path.join(os.environ.get("LOCALAPPDATA", ""), "VODKA")}
     try:  # where VODKA's launcher starts the game from
         with open(os.path.join(os.environ.get("APPDATA", ""), "app.skuza.vodka", "launcher-config.json"), encoding="utf-8") as f:
-            out["game"] = json.load(f)["paths"]["gameDir"] or out["game"]
-    except (OSError, ValueError, KeyError, TypeError):
+            paths = json.load(f)["paths"]
+        out["game"] = paths.get("gameDir") or out["game"]
+        exe = paths.get("larpExe")  # a VODKA unzipped somewhere else than %LOCALAPPDATA%\VODKA
+        if isinstance(exe, str) and exe and os.path.isdir(os.path.join(os.path.dirname(exe), "mods")):
+            out["vodka"] = os.path.dirname(exe)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     try:
         with open(SETTINGS, encoding="utf-8") as f:
@@ -334,12 +338,28 @@ def exchange(new, new_root):
     clear(OLD)
 
 
+# What VicePeds' vicerpf_mods.dll logs since 1.0.1, when it opens rebuilt files on any drive (a VODKA on drive G: too).
+ANY_DRIVE = "rebuilt files open through Windows' own".encode("utf-16-le")
+
+
 def place_mod_loader(mods=None):
-    """Without vicerpf_mods.dll in VODKA's mods folder the game never sees mods\\rpf. One that is there stays, whatever its version."""
+    """Without vicerpf_mods.dll in VODKA's mods folder the game never sees mods\\rpf. One that is there stays, unless it is an
+    older one, which can't open rebuilt files when VODKA is on drive G: (every one before 1.0.1, another mod's too)."""
     to = os.path.join(mods or os.path.dirname(RPF), os.path.basename(MOD_LOADER))
-    if not os.path.exists(to) and os.path.isfile(MOD_LOADER):
-        shutil.copyfile(MOD_LOADER, to + ".new")
-        os.replace(to + ".new", to)
+    if not os.path.isfile(MOD_LOADER):
+        return os.path.exists(to)
+    try:
+        with open(to, "rb") as f:
+            older = ANY_DRIVE not in f.read()
+    except OSError:
+        older = True
+    if older:
+        try:
+            shutil.copyfile(MOD_LOADER, to + ".new")
+            os.replace(to + ".new", to)
+        except OSError:  # the game is open and uses it: next time
+            if os.path.exists(to + ".new"):
+                os.remove(to + ".new")
     return os.path.exists(to)
 
 
