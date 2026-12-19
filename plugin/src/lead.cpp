@@ -103,6 +103,8 @@ void tick(bool changed) {
     g_changed = true;
 }
 
+uint32_t noted() { return g_lead.load(); }
+
 bool covers() { return g_target != nullptr && g_lead.load() != 0; }
 
 void remove() {

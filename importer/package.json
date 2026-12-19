@@ -1,6 +1,6 @@
 {
   "name": "characterswap-importer",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "VicePeds importer: fits an FBX or glTF character to GTA VI's skeleton and exports it",
   "main": "electron/main.cjs",

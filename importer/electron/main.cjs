@@ -47,18 +47,49 @@ const MAKE = path.join(__dirname, "..", "..", "tools", "characters", "make.py");
 let python = null; // the command that runs a Python with Pillow
 let busy = false; // an install, restore or swap is running: the window stays open until it's done
 
+// The Microsoft Store's Python is skipped: Windows keeps what it writes under AppData in a private copy of its own, so
+// the archive tool (and the game) never see the files it makes there, VODKA's mods folder included (GitHub issue 3).
+const STORE_PYTHON = "import sys; sys.exit(3 if 'WindowsApps' in sys.prefix + sys.executable else 0)";
 function findPython() {
   if (python) return python;
   let found = null;
+  let store = false;
   for (const cmd of [["python"], ["py", "-3"]]) {
     const run = (code) => spawnSync(cmd[0], [...cmd.slice(1), "-c", code], { windowsHide: true, timeout: 20000 });
     if (run("import sys; assert sys.version_info >= (3, 10)").status !== 0) continue;
+    if (run(STORE_PYTHON).status === 3) {
+      store = true;
+      continue;
+    }
     found = found || cmd;
     if (run("import PIL.Image").status === 0) return (python = cmd);
   }
+  if (found) throw new Error(`Python needs its picture library, Pillow. In a terminal, run: ${found.join(" ")} -m pip install pillow`);
   throw new Error(
-    found ? `Python needs its picture library, Pillow. In a terminal, run: ${found.join(" ")} -m pip install pillow` : "Installing needs Python 3.10 or newer, from python.org. Export works without it.",
+    store
+      ? "Your Python is the Microsoft Store version, which Windows doesn't let write to VODKA's folder. Install Python from python.org (tick Add python.exe to PATH), run: py -3 -m pip install pillow, then open the importer again."
+      : "Installing needs Python 3.10 or newer, from python.org. Export works without it.",
   );
+}
+
+// For the game's F3 menu: how to run tools/characters/places.py, which builds the Jason and Lucia picked there into the
+// game's files. VicePeds.asi and CustomCharacters.dll read mods\Custom Characters\loader\importer.json.
+const PLACES = path.join(__dirname, "..", "..", "tools", "characters", "places.py");
+function leaveNote() {
+  try {
+    const cmd = findPython();
+    const env = Object.fromEntries(Object.entries(settings.forTools()).filter(([k]) => k.startsWith("CHARACTERSWAP_")));
+    const dir = path.join(settings.usual(), "loader");
+    if (!settings.isFolder(path.dirname(dir))) return;
+    fs.mkdirSync(dir, { recursive: true });
+    const note = JSON.stringify({ python: cmd, places: PLACES, env }, null, 1);
+    const file = path.join(dir, "importer.json");
+    if (settings.isFile(file) && fs.readFileSync(file, "utf8") === note) return;
+    fs.writeFileSync(file + ".new", note);
+    fs.renameSync(file + ".new", file);
+  } catch {
+    // no Python with Pillow, or no VODKA: the menu says the importer is needed
+  }
 }
 
 function runInstall(args, onStep, script = INSTALL) {
@@ -352,6 +383,7 @@ app.setAppUserModelId("VicePeds.Importer");
 app.whenReady().then(() => {
   if (!only) return;
   settings.useWork(ROOT);
+  setTimeout(leaveNote, 3000);  // finding Python takes a moment: not before the window is up
   protocol.handle("csfile", (request) => {
     const url = new URL(request.url);
     const file = path.resolve(decodeURIComponent(url.pathname.slice(1)));

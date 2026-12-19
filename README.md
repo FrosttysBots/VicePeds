@@ -194,6 +194,12 @@ you won't shoot or switch weapons. Turn it off in **Settings › Use the mouse**
   Backspace takes a letter off, Esc clears the search, then goes back.
 - Picking a character closes the menu so you're straight back in the game (turn it off in **Settings › Close after picking**).
 - **Custom Characters** has your own. Pick one, then **Play as** to become them or **Put in front of me** to have them stand there.
+- **Jason and Lucia** lets you choose who each of them is, from your custom characters: men for Jason, women for Lucia.
+  You become your pick right away. VicePeds also builds it into the game while you keep playing (a bar at the bottom of
+  the screen shows how far it is), and puts it in when you close the game. From the next start the game draws them
+  itself: when you switch, as your partner on missions, and in cutscenes. Characters saved before 1.0.4 show
+  **Save again**: open them in the importer and **Save as new character** once more. Open the importer once after
+  installing, so VicePeds knows where Python is.
 - **Leads, Story characters, Gangs, Service** and **Ambient** have everyone in the game.
 - **Surprise me** picks someone at random. **Recent** and **My list** keep the ones you like.
 - **Back to my own character** undoes it all.
@@ -258,7 +264,6 @@ GTA VI. For anything else, pick the bones from the lists on the right, or let th
 | | |
 | --- | --- |
 | Faces | They don't move, and the eyes are still |
-| Women's bodies for new characters | Save as new character uses the male skeleton, so a female model gets a man's proportions and walk |
 | See-through parts | Hair and glass are solid |
 | Shiny, metal and glowing materials | Only the color and the surface detail reach the game |
 | Very tall characters | Over about 5 m they can look choppy when they move. New ones still fit through normal doors, since they keep a normal-sized body |
@@ -280,6 +285,7 @@ don't have that problem.
 | **My character isn't in the menu** | Restart the game: new ones load when it starts. **Custom Characters** in the menu says why a file was left out, and so does `Custom Characters\loader\log.txt` |
 | **"Installing needs Python 3.10 or newer"** | Install Python with **Add python.exe to PATH** ticked, then open the importer again |
 | **"Python needs its picture library, Pillow"** | Run `python -m pip install pillow` in Command Prompt |
+| **"Your Python is the Microsoft Store version"**, or **"The archive tool stopped (carve ...): The system cannot find the path specified"** | Windows keeps what the Store's Python writes under AppData in a private copy, so the files never reach VODKA's folder. Install Python from [python.org](https://www.python.org/downloads/) with **Add python.exe to PATH** ticked, run `py -3 -m pip install pillow`, then open the importer again. The Store one can stay |
 | **The importer can't find the game or VODKA** | Click the cog, then **Choose…** beside the folder |
 | **My model is white** | It has no colors in the file. Use **Fix textures** |
 | **Arms or legs bend wrong** | Check the bone list at the right, or click **Make a new rig** |

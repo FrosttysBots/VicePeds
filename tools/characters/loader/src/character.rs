@@ -1,7 +1,8 @@
 //! A .character file: one new person for the game, made by the importer (tools/characters/make.py).
 //!   "GTA6CHAR", u32 format, u32 length of the JSON, the JSON, then from the next multiple of 16 its parts:
 //!   model (.rpf with the three model files), body (.rpf with the skeleton), outfit (.rpf with the .zkit), colour and
-//!   normal (images, see store.rs). The JSON gives each part's place, length and SHA-256.
+//!   normal (images, see store.rs), and from VicePeds 1.0.4 on source (the importer's .glb, which places.py builds into
+//!   Jason's or Lucia's place). The JSON gives each part's place, length and SHA-256.
 //! Every name in the game's files comes from the id, so two files with one id can't both be loaded.
 use crate::store::Image;
 use anyhow::{bail, ensure, Context, Result};
@@ -12,7 +13,8 @@ use vicerpf_core::exe::Exe;
 use vicerpf_core::hash::{joaat, name64};
 use vicerpf_core::rpf::{Archive, Source};
 
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 1; // a man's file
+pub const FORMAT_WOMAN: u32 = 2; // a woman's: built on Lucia's skeleton, so loaders from before women refuse it
 const LARGEST: u64 = 512 << 20;
 
 pub struct Character {
@@ -20,6 +22,8 @@ pub struct Character {
     pub name: String,
     pub id: String,
     pub height: f64,
+    pub female: bool,
+    pub source: bool, // carries the importer's .glb
     pub mean: [u8; 3],
     pub model: Vec<u8>,
     pub body: Vec<u8>,
@@ -32,12 +36,16 @@ impl Character {
     pub fn piece(&self) -> String { format!("csw_{}_piece", self.id) }
     pub fn colour_name(&self) -> String { format!("csw_{}_colour", self.id) }
     pub fn normal_name(&self) -> String { format!("csw_{}_normal", self.id) }
-    pub fn body_name(&self) -> String { body_name(&self.id) }
+    pub fn body_name(&self) -> String { body_name(&self.id, self.female) }
+    /// The game's piece the model was built as, and whose place in the list of people a new one's is a copy of.
+    pub fn like_piece(&self) -> &'static str { if self.female { crate::PIECE_WOMAN } else { crate::PIECE } }
+    pub fn like_person(&self) -> &'static str { if self.female { crate::LIKE_WOMAN } else { crate::LIKE } }
     pub fn outfit_id(&self) -> u32 { joaat(&format!("{}_56E21FF9", self.ped())) }
 }
-/// The skeleton file holds its own name as text, so it has to be as long as the game's: 21 characters.
-pub fn body_name(id: &str) -> String {
-    let start: String = format!("csw_{id}________").chars().take(12).collect();
+/// The skeleton file holds its own name as text, so it has to be as long as the game's: 21 characters for a man's
+/// (ambient_malebodyalien), 16 for a woman's (ambient_femalebb).
+pub fn body_name(id: &str, female: bool) -> String {
+    let start: String = format!("csw_{id}________").chars().take(if female { 7 } else { 12 }).collect();
     format!("{start}_{:08x}", joaat(id))
 }
 
@@ -67,7 +75,7 @@ pub fn read(exe: &Exe, path: &Path) -> Result<Character> {
     let u = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
     ensure!(b.starts_with(b"GTA6CHAR"), "it isn't a character file");
     let format = u(8).context("it is cut short")?;
-    if format != FORMAT { bail!("it was made for another version (format {format}): save it again with the importer") }
+    if format != FORMAT && format != FORMAT_WOMAN { bail!("it was made for another version (format {format}): update VicePeds, or save it again with the importer") }
     let n = u(12).context("it is cut short")? as usize;
     let json: serde_json::Value = serde_json::from_slice(b.get(16..16usize.saturating_add(n)).context("it is cut short")?).context("its description isn't readable")?;
     let start = (16 + n).next_multiple_of(16);
@@ -85,8 +93,11 @@ pub fn read(exe: &Exe, path: &Path) -> Result<Character> {
     };
     let mut mean = [0u8; 3];
     for (i, m) in mean.iter_mut().enumerate() { *m = json["mean"][i].as_u64().unwrap_or(128).min(255) as u8 }
+    let female = json["body"].as_str() == Some("female");
+    ensure!(female == (format == FORMAT_WOMAN), "its description doesn't match its format");
     let height = json["height"].as_f64().filter(|h| (0.05..=100.0).contains(h)).unwrap_or(0.0);
-    let c = Character { file, name, height, mean, model: part("model")?, body: part("body")?, outfit: part("outfit")?,
+    let source = json["parts"]["source"].is_array();
+    let c = Character { file, name, height, female, source, mean, model: part("model")?, body: part("body")?, outfit: part("outfit")?,
         colour: Image::parse(&part("colour")?)?, normal: Image::parse(&part("normal")?)?, id };
     let p = c.piece();
     archive(exe, &c.model, &[(p.clone(), "zdd"), (format!("{p}+hi"), "zdd"), (format!("{p}+lo"), "zdd")]).context("its model")?;

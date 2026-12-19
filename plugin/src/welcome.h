@@ -1,6 +1,7 @@
 // The notice shown on arriving in the game: the mod's name and the key that opens the menu.
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace welcome {
 
@@ -39,5 +40,9 @@ float strength(uint64_t age);
 
 // Draws it at the top of the screen. KEY is the menu key's name.
 void draw(const char* key, float strength, float aspect);
+
+// The card for the Jason / Lucia build, near the bottom of the screen: TITLE, LINE under it, and a bar PROGRESS full
+// (0 to 1; below 0 none).
+void drawBuild(const std::string& title, const std::string& line, float progress, float aspect);
 
 }  // namespace welcome

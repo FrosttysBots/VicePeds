@@ -45,6 +45,20 @@ int main(int argc, char** argv) {
         printf("the loader's list is read wrong\n");
         bad++;
     }
+    {
+        custom::Start w{};
+        custom::readLine("16a56868da7fb72f\t1.82\tTest Woman\tTest Woman.character\tfemale", &w);
+        custom::readLine("98abec4b79092d2f\t1.92\tSpider-Man\tSpider-Man.character\tmale", &w);
+        // the loader's 1.1.3 line, with a seventh column
+        custom::readLine("4d625a1d318774e5\t1.79\tNight Rider\tNight Rider.character\tmale\tcsw_night_rider_10\tsource", &w);
+        std::string both[2];
+        custom::readPlaces("lucia\tTest Woman.character\r\njason\tSpider-Man.character\r\nother\tx\n", both);
+        if (w.loaded.size() != 3 || w.loaded[2].ped != "csw_night_rider_10" || !w.loaded[2].source || w.loaded[1].source || !w.loaded[0].female || w.loaded[1].female || both[0] != "Spider-Man.character" ||
+            both[1] != "Test Woman.character") {
+            printf("women in the list, or the Jason and Lucia picks, are read wrong\n");
+            bad++;
+        }
+    }
     printf("%d of %d names right\n", static_cast<int>(sizeof(cases) / sizeof(cases[0])) - bad,
            static_cast<int>(sizeof(cases) / sizeof(cases[0])));
     return bad ? 1 : 0;

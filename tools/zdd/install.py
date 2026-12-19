@@ -170,6 +170,8 @@ def whole(entry, root):
 
 
 def running():
+    if os.environ.get("CHARACTERSWAP_STARTING"):  # run by CustomCharacters.dll as the game starts, before it opens its files
+        return False
     try:
         out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, creationflags=QUIET, timeout=60).stdout.decode(errors="replace").lower()
     except (OSError, subprocess.SubprocessError):
@@ -182,6 +184,10 @@ def running():
 def problems():
     """What is missing on this computer, in the user's words."""
     out = []
+    if "WindowsApps" in sys.prefix + sys.executable:  # GitHub issue 3: its writes under AppData go to a private copy
+        out.append({"what": "python", "text": "This is the Microsoft Store's Python, which Windows doesn't let write to VODKA's folder "
+                    "(the files land in a private copy the game never sees). Install Python from python.org, with Add python.exe "
+                    "to PATH ticked, run: py -3 -m pip install pillow, then try again."})
     if not os.path.isfile(os.path.join(GAME, "packs.rpf")):
         out.append({"what": "game", "text": f"The game files aren't at {GAME}."})
     if not os.path.isdir(os.path.join(SET["vodka"], "mods")):
@@ -294,7 +300,7 @@ def exchange(new, new_root):
     The character that was on the shelf is deleted at the end, unless it is the one that goes in."""
     r = load()
     if running():
-        for _ in range(1200):
+        for _ in range(int(os.environ.get("CHARACTERSWAP_WAIT_TRIES") or 1200)):  # 3 s each
             if not say(step="wait", text="Everything is ready. Close the game to finish."):
                 raise Stop("The importer was closed while waiting for the game to close, so nothing was changed.")
             time.sleep(3)
@@ -388,6 +394,11 @@ def tool(args, isolated=False):
     cmd = [sys.executable, *(["-I"] if isolated else []), "-X", "utf8", *args]
     p = subprocess.run(cmd, capture_output=True, creationflags=QUIET, env={**os.environ, "VICERPF_NAMES": NAMES}, cwd=HERE)
     out, err = p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace").strip()
+    try:  # what the last build said, for when something looks wrong in game
+        with open(os.path.join(WORK, "last_build.txt"), "a", encoding="utf-8") as f:
+            f.write(f"== {os.path.basename(args[0])} {' '.join(a for a in args[1:] if not os.path.isabs(a))}\n{out}\n{err}\n")
+    except OSError:
+        pass
     if p.returncode:
         with open(os.path.join(WORK, "last_error.txt"), "w", encoding="utf-8") as f:
             f.write(out + "\n" + err)
@@ -536,6 +547,10 @@ def remove(slot):
 
 def build_and_place(plan):
     """Build every place in PLAN ({slot: (its .glb, what is known of it)}) into one set of files and put them in."""
+    try:
+        os.remove(os.path.join(WORK, "last_build.txt"))
+    except OSError:
+        pass
     for t, (glb, meta) in plan.items():
         if not glb:
             raise Stop(f"{meta['name']} is in {WHO[t]}'s place from before VicePeds kept a copy of each character, so it can't "
@@ -543,7 +558,7 @@ def build_and_place(plan):
     fitted = any(meta.get("fitted") for _, meta in plan.values())
     files = ALL if fitted else FILES
     check_place(load(), files)
-    if running():
+    if running() and not os.environ.get("CHARACTERSWAP_BUILD_WHILE_OPEN"):  # places.py builds while you play, then waits
         raise Stop("The game is open. Close it, then install.")
     need = sum(os.path.getsize(at(GAME, rel)) for rel in files) + (1 << 30)
     for folder in {WORK, RPF if os.path.isdir(RPF) else SET["vodka"]}:

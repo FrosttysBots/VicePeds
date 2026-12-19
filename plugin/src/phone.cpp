@@ -79,9 +79,10 @@ int keyOf(std::string name) {
     return 0;  // a mouse button, "none", or a name this doesn't know
 }
 
-void readKeys() {
-    g_read = true;
-    g_keys.clear();
+}  // namespace
+
+std::vector<int> keysFor(const char* control, int fallback, bool* found_) {
+    std::vector<int> keys;
     const std::wstring file = bindingsFile();
     const std::string text = file.empty() ? std::string() : readFile(file);
     bool found = false;
@@ -96,7 +97,7 @@ void readKeys() {
         std::string key = line.substr(0, eq);
         key.erase(key.find_last_not_of(" \t\r") + 1);
         key.erase(0, key.find_first_not_of(" \t"));
-        if (_stricmp(key.c_str(), "DpadUp") != 0) continue;
+        if (_stricmp(key.c_str(), control) != 0) continue;
         found = true;
         std::string rest = line.substr(eq + 1) + ",";
         size_t from = 0;
@@ -104,10 +105,20 @@ void readKeys() {
             std::string one = rest.substr(from, comma - from);
             one.erase(one.find_last_not_of(" \t\r") + 1);
             one.erase(0, one.find_first_not_of(" \t"));
-            if (const int vk = keyOf(one)) g_keys.push_back(vk);
+            if (const int vk = keyOf(one)) keys.push_back(vk);
         }
     }
-    if (!found) g_keys.push_back(VK_UP);  // VODKA's own default
+    if (!found) keys.push_back(fallback);  // VODKA's own default
+    if (found_) *found_ = found;
+    return keys;
+}
+
+namespace {
+
+void readKeys() {
+    g_read = true;
+    bool found = false;
+    g_keys = keysFor("DpadUp", VK_UP, &found);
     char line[160];
     snprintf(line, sizeof line, "VicePeds: phone: %zu key%s kept from the game while you are another character%s", g_keys.size(),
              g_keys.size() == 1 ? "" : "s", found ? "" : " (no DpadUp in VODKA's bindings: Up)");

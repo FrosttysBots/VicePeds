@@ -121,13 +121,13 @@ pub fn people(b: &[u8]) -> Result<BTreeMap<u32, usize>> {
     let n = r32(b, 0x38)? as usize & 0xFFFF;
     (0..n).map(|i| Ok((r32(b, AT + i * REC + 8)?, AT + i * REC))).collect()
 }
-/// A list with only NEW [(name, its body's name)] in it, each a copy of SRC's record.
-pub fn new_people(b: &[u8], src: &str, new: &[(String, String)]) -> Result<Vec<u8>> {
+/// A list with only NEW [(name, its body's name, whose record it is a copy of)] in it.
+pub fn new_people(b: &[u8], new: &[(String, String, &str)]) -> Result<Vec<u8>> {
     let (have, end) = (people(b)?, be32(b, 4)? as usize);
-    let at = *have.get(&joaat(src)).with_context(|| format!("{src} isn't in the list of people"))?;
-    let rec = b.get(at..at + REC).context("the list of people is cut short")?;
     let mut out = b[..AT].to_vec();
-    for (name, body) in new {
+    for (name, body, src) in new {
+        let at = *have.get(&joaat(src)).with_context(|| format!("{src} isn't in the list of people"))?;
+        let rec = b.get(at..at + REC).context("the list of people is cut short")?;
         ensure!(!have.contains_key(&joaat(name)), "the game has someone named {name}");
         let mut r = rec.to_vec();
         w64(&mut r, 0, name64(name));
@@ -225,22 +225,27 @@ fn assemble(src: &[u8], mut bl: Vec<(u32, Vec<u8>)>, maps: &[(usize, u32, u32, u
     chks(&mut out)?;
     Ok(out)
 }
-/// Model pieces NEW, each a copy of the game's OLD under its own name.
-pub fn pieces(src: &[u8], old: &str, new: &[String]) -> Result<Vec<u8>> {
+/// Model pieces NEW [(name, the game's piece it is a copy of)].
+pub fn pieces(src: &[u8], new: &[(String, &str)]) -> Result<Vec<u8>> {
     let p = Parts::new(src)?;
-    let like = p.get(0, 0x40, name64(old))?;
-    let (r, n) = (r64(&like, 16)?, u16::from_le_bytes(like[24..26].try_into().unwrap()) as usize);
-    ensure!(r64(&like, 0x28)? == name64(&format!("{old}+lo")) && r64(&like, 0x30)? == name64(&format!("{old}+hi")), "the game's own piece isn't as expected");
-    let at = place(&p.bl, r)?;
-    let mut types = [p.bl[(r & 0xFFFFF) as usize - 1].ty, 0];
+    let mut types = [0, 0];
     let (mut es, mut items, mut words) = (BTreeMap::new(), Vec::new(), Vec::new());
-    for name in new {
+    for (name, old) in new {
+        let like = p.get(0, 0x40, name64(old))?;
+        let (r, n) = (r64(&like, 16)?, u16::from_le_bytes(like[24..26].try_into().unwrap()) as usize);
+        ensure!(r64(&like, 0x28)? == name64(&format!("{old}+lo")) && r64(&like, 0x30)? == name64(&format!("{old}+hi")), "the game's own piece isn't as expected");
+        let at = place(&p.bl, r)?;
+        let ty = p.bl[(r & 0xFFFFF) as usize - 1].ty;
+        ensure!(types[0] == 0 || types[0] == ty, "the game's pieces aren't laid out alike");
+        types[0] = ty;
         let mut e = like.clone();
         let mut own = src.get(at..at + 24 * n).context("a parts list is cut short")?.to_vec();
         for i in 0..n {
             let (c, r) = (r32(&own, 24 * i + 8)? as usize, r64(&own, 24 * i + 16)?);
             let a = place(&p.bl, r)?;
-            types[1] = p.bl[(r & 0xFFFFF) as usize - 1].ty;
+            let ty = p.bl[(r & 0xFFFFF) as usize - 1].ty;
+            ensure!(types[1] == 0 || types[1] == ty, "the game's pieces aren't laid out alike");
+            types[1] = ty;
             w64(&mut own, 24 * i + 16, 3 | (words.len() as u64) << 20);
             words.extend(src.get(a..a + 4 * c).context("a parts list is cut short")?);
         }

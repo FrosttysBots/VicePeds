@@ -28,3 +28,16 @@ void draw(const char* key, float strength, float aspect) {
 }
 
 }  // namespace welcome
+
+void welcome::drawBuild(const std::string& title, const std::string& line, float progress, float aspect) {
+    style::begin(1, aspect);
+    const float u = style::unit(), w = 0.56f * u, h = 0.118f, x = 0.5f - w / 2, y = 0.80f;
+    if (!style::image("card", x, y, w, h)) style::rect(x + 0.01f * u, y + 0.01f, w - 0.02f * u, h - 0.02f, 0x181121F5);
+    const float left = x + 0.03f * u, right = x + w - 0.03f * u;
+    style::text(style::fit(title, 0.024f, right - left), left, y + 0.032f, 0.024f, 0xFFFFFFFF);
+    style::text(style::fit(line, 0.0175f, right - left), left, y + 0.060f, 0.0175f, 0xC9BDD0FF);
+    if (progress < 0) return;
+    const float by = y + 0.080f, bh = 0.012f;
+    style::rect(left, by, right - left, bh, 0x3A2F45FF);
+    style::rect(left, by, (right - left) * progress, bh, 0x2EC4B6FF);
+}

@@ -8,6 +8,8 @@
 
 #include <string>
 
+#include "custom.h"
+
 namespace {
 
 constexpr DWORD kLongestMs = 120000;
@@ -45,6 +47,10 @@ void loadCharacters(HINSTANCE self) {
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
+        // Jason and Lucia set in the F3 menu: normally built while the game ran and put in as it closed. When that
+        // wasn't finished, now (tools/characters/places.py), before the loader: it builds on what that puts in.
+        custom::init(self);
+        custom::finishPlaces(15 * 60 * 1000);
         loadCharacters(self);
     }
     return TRUE;

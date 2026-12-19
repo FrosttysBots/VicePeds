@@ -20,6 +20,8 @@ add_library(VicePeds SHARED
   plugin/src/swap.cpp
   plugin/src/phone.cpp
   plugin/src/lead.cpp
+  plugin/src/places.cpp
+ 
   plugin/src/preview.cpp
   plugin/src/follow.cpp
   plugin/src/movement.cpp
@@ -80,7 +82,8 @@ add_test(NAME pace COMMAND pacetest)
 
 # mods\CustomCharacters.dll: runs the loader of mods\Custom Characters before the game starts (tools/characters/loader;
 # the program it runs is built there with cargo build --release).
-add_library(CustomCharacters SHARED tools/characters/loader/CustomCharacters.cpp)
+add_library(CustomCharacters SHARED tools/characters/loader/CustomCharacters.cpp plugin/src/custom.cpp)
+target_include_directories(CustomCharacters PRIVATE plugin/src)
 target_compile_definitions(CustomCharacters PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(CustomCharacters PRIVATE /W4 /WX /utf-8)
 

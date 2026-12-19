@@ -912,7 +912,7 @@ function cannotInstall(s) {
 }
 // The same for saving it as a new character: that changes none of the files the game has.
 function cannotSave(s) {
-  if (state.fitted && state.target.kind !== "male") return "New characters need the male skeleton so far. Choose Jason's place (or Game skeleton: male) to save.";
+  if (state.fitted && !SLOT_OF[state.target.kind]) return "New characters need the male or the female game skeleton. Choose one under Game skeleton to save.";
   return cannotInstall(s && { ...s, strange: [] });
 }
 // Whose place the fitted character goes in follows the game skeleton it is fitted to: male Jason, female Lucia.

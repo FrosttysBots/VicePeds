@@ -14,6 +14,8 @@ namespace lead {
 bool install();
 // Every frame. CHANGED: the player is in a ped a swap made. While not, the lead they are is noted.
 void tick(bool changed);
+// The lead the player was last seen as in their own ped (Jason 0x072B3FF4, Lucia 0xD058819F), 0 before that.
+uint32_t noted();
 // True when the native answers for a changed player (installed, and a lead noted).
 bool covers();
 // Before the plugin is unloaded (a reload) or the game exits.

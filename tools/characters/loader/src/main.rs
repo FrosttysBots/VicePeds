@@ -19,10 +19,12 @@ use vicerpf_core::hash::{joaat, name64};
 use vicerpf_core::rpf::Archive;
 use vicerpf_core::write::{self, Change};
 
-const VERSION: &str = "1.0.1";
-const LIKE: &str = "cs_lance_the_dancer"; // whose place in the lists a new person's is a copy of
+const VERSION: &str = "1.1.3";
+pub const LIKE: &str = "cs_lance_the_dancer"; // whose place in the lists a new person's is a copy of, and whose outfit
+pub const LIKE_WOMAN: &str = "cs_alicia"; // a woman's: one of the 906 on ambient_femalebody, Lucia's skeleton
 const LIKE_OUTFIT: u32 = 0x56E2_1FF9;
-const PIECE: &str = "player_story000_01_pantswork_mr1_000_regular_mw_long_full";
+pub const PIECE: &str = "player_story000_01_pantswork_mr1_000_regular_mw_long_full";
+pub const PIECE_WOMAN: &str = "player_story000_00_pantsjeans_fr1_001_slim_hw_long_full"; // Lucia's (install.CARRIERS)
 const COLOUR: u64 = 0x120d_713e_5b4b_c26b;
 const NORMAL: u64 = 0xf912_ffb0_fec5_ccd3;
 const MOST: usize = 500; // the game has room for 3,500 people and 2,714 of its own
@@ -149,8 +151,8 @@ fn build(exe: &Exe, at: &Place, list: &[Character], to: &Path) -> Result<()> {
     let people = cat(exe, &now, "packs/base/data/metapeds.zmt")?;
     for c in list { psin::add_outfits(&mut outfits, &c.ped(), LIKE, LIKE_OUTFIT, c.outfit_id())? }
     psin::finish(&mut outfits)?;
-    let people = psin::new_people(&people, LIKE, &list.iter().map(|c| (c.ped(), c.body_name())).collect::<Vec<_>>())?;
-    let pieces = psin::pieces(&cat(exe, &game, "packs/base/models/metapeds_player.zmt")?, PIECE, &list.iter().map(Character::piece).collect::<Vec<_>>())?;
+    let people = psin::new_people(&people, &list.iter().map(|c| (c.ped(), c.body_name(), c.like_person())).collect::<Vec<_>>())?;
+    let pieces = psin::pieces(&cat(exe, &game, "packs/base/models/metapeds_player.zmt")?, &list.iter().map(|c| (c.piece(), c.like_piece())).collect::<Vec<_>>())?;
     let images = psin::images(&cat(exe, &game, "packs/base/models/metaped_textures_g.zmt")?, COLOUR, NORMAL,
         &list.iter().map(|c| (c.colour_name(), c.normal_name(), c.mean)).collect::<Vec<_>>())?;
 
@@ -218,7 +220,7 @@ fn bail_read() -> Result<Character> { bail!("it is damaged") }
 fn write_list(at: &Place, list: &[Character], bad: &[(String, String)], fault: &str) -> Result<()> {
     let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
     let mut s = String::new();
-    for c in list { writeln!(s, "{:016x}\t{:.2}\t{}\t{}", name64(&c.ped()), c.height, clean(&c.name), clean(&c.file))? }
+    for c in list { writeln!(s, "{:016x}\t{:.2}\t{}\t{}\t{}\t{}\t{}", name64(&c.ped()), c.height, clean(&c.name), clean(&c.file), if c.female { "female" } else { "male" }, c.ped(), if c.source { "source" } else { "" })? }
     for (f, why) in bad { writeln!(s, "!\t{}\t{}", clean(f), clean(why))? }
     if !fault.is_empty() { writeln!(s, "!\t\t{}", clean(fault))? }
     std::fs::write(at.loader.join("list.txt"), s)?;

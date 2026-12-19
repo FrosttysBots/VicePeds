@@ -204,8 +204,12 @@ HIDE_LAYERS = ("0xB4D9D470",  # body: torso, arms, hands
                "0xFE838E0E", "0x6593DC29",  # socks, shoes. The shorter list has no room for boots (0xBF1F8F5F), and
                # he owns none that others wear; a list can be lengthened, but that moves 10 MB of the file: not tried
                "0xF0ACEDC1")  # hats (only in the longer list)
+# The hider's variants name 4. 0x90E97AD8, which full-head masks name too, is no kit's variant (2026-12-19), so its
+# place went to the face kits' versions that draw nothing (seen in game: Lucia's teeth and eyes showed).
 HIDE_TAGS = ("0x6E40CCF6",  # what all trousers name first: the genitals and their hair are not drawn
-             "0x612D31EA", "0x90E97AD8")  # what the full-head masks name
+             "0x612D31EA",  # what the full-head masks name: hair and beards draw the invisible piece
+             "0xB7D41D28",  # lashes and brows (3 kits, among them her own lashes)
+             "0x337B1E77")  # teeth, eye covers and some eyes (10 kits, among them the women's and men's teeth)
 WORN = re.compile(r"^(?:player_story000_01_|s01_|cs_jason_)?(?:tshirt|shirt|tanktop|sweatshirt|hoodie|jacket|gilet|vest|basetops|"
                   r"shoes|boots|socks|gloves|hat|shades|specs|necklace|bracelet|watch|rings|chesthair|bodyhair|undies)[a-z]*_mr1_")
 
@@ -218,10 +222,31 @@ NOTHING_F = "88A9469C"  # a women's base kit that draws the invisible piece (43 
 # Each target's wardrobe: carrier kit, the kit its cloth is copied from (None: its own), outfit file, what draws the
 # carrier, what draws nothing, and the invisible kit.
 TARGETS = {
-    "jason": {"carrier": CARRIER, "like": CARRIER_LIKE, "own": OWN_OUTFITS, "lower": LOWER, "worn": WORN, "nothing": NOTHING},
+    "jason": {"carrier": CARRIER, "like": CARRIER_LIKE, "own": OWN_OUTFITS, "lower": LOWER, "worn": WORN, "nothing": NOTHING,
+              # his brows item: strands, which the blanked piece doesn't stop (seen in game 2026-12-19). Three others'
+              # outfits name it too (cs_wyman, ie_vrbow_m_00, m_ban_setup_m_00): they lose their brows meanwhile
+              },
     "lucia": {"carrier": "CFCE184C", "like": None, "own": "player_story000_00.zkit", "lower": LOWER_F, "worn": WORN_F,
-              "nothing": NOTHING_F},
+              "nothing": NOTHING_F, "empty": ("998D7603",)},
 }
+
+
+def blank_outfit_refs(data, pieces):
+    """A lead's own outfit file (.zkit) with the kits that draw PIECES drawing nothing. The file holds its own copy of
+    every kit it uses, and the game draws the lead from that copy, not from the .zmt (seen in game 2026-12-19: emptying
+    the .zmt's brows and teeth kits changed nothing). In a copy the Base variant's four references (piece, colour,
+    surface, shine) are 8 bytes each, high byte first, after the slot's hash; all four become 0, as in the invisible
+    kits. Returns the new bytes and how many copies changed."""
+    out, n = bytearray(data), 0
+    for piece in pieces:
+        pat = int(piece, 16).to_bytes(8, "big")
+        at = data.find(pat)
+        while at != -1:
+            if at % 8 == 0:
+                out[at:at + 32] = bytes(32)
+                n += 1
+            at = data.find(pat, at + 1)
+    return bytes(out), n
 
 
 def record(lines, kid):
@@ -299,6 +324,25 @@ def hide_target(xml_text, kits_json, shared, carrier=CARRIER, target="jason"):
         if worn.search(names.get(at, "")):
             reparent(kid, parent, nothing)
             hidden.append((kid, names[at]))
+    # kits of her own that draw a piece no hide list reaches: her teeth (teethmodular_fr1_000, no regions; the item
+    # 9A20772D that 916 women share stays). Their Base draws nothing, as the invisible kits' Base does: all zeros.
+    for kid in TARGETS[target].get("empty", ()):
+        if kid in shared and kid not in TARGETS[target].get("empty_shared_ok", ()):
+            continue
+        first, last = record(lines, kid)
+        for i in range(first, last):
+            if re.search(r"<_0x(41ACF8EB|EAD733FC|D689B17F|9D1000D8) hex=\"1\">[0-9a-f]{16}<", lines[i]):
+                lines[i] = re.sub(r">[0-9a-f]{16}<", ">" + "0" * 16 + "<", lines[i])
+            if lines[i].strip().startswith("</_0xE7CB9E1B>"):  # only the Base variant's
+                break
+        hidden.append((kid, "emptied"))
+    for kid in TARGETS[target].get("draw_nothing", ()):
+        first, last = record(lines, kid)
+        for i in range(first, last):
+            if lines[i].startswith("          " + PARENT):
+                lines[i] = re.sub(r"0x[0-9A-Fa-f]{8}<", "0x" + TARGETS[target]["nothing"] + "<", lines[i])
+                hidden.append((kid, "brows"))
+                break
     return "\n".join(lines), variants, hidden
 
 

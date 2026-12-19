@@ -33,15 +33,19 @@ import store  # noqa: E402
 from hashes import joaat, name64  # noqa: E402
 from install import GAME, Stop, at, say, tool  # noqa: E402
 
-FORMAT = 1
+FORMAT = 1  # a man's; a woman's file is FORMAT_WOMAN, so loaders from before women refuse it plainly
+FORMAT_WOMAN = 2
 CARVE = os.path.join(ROOT, "external", "vicerpf-carve", "target", "release", "vicerpf.exe")  # the copy that can carve
 LOADER = os.path.join(HERE, "loader", "target", "release", "CustomCharacters.exe")
 STARTER = os.path.join(ROOT, "build", "Release", "CustomCharacters.dll")  # runs LOADER before the game starts
 MODS = os.path.join(install.SET["vodka"], "mods")
 FOLDER = os.path.join(MODS, "Custom Characters")
 BUILD = install.BUILD
-PIECE = "player_story000_01_pantswork_mr1_000_regular_mw_long_full"  # what build.py writes the model as
-BODY = "ambient_malebodyalien"  # and the skeleton (skeleton.SPARE)
+# For each skeleton the importer fits to: whose place build.py builds for, the piece it writes the model as (install.CARRIERS)
+# and the skeleton it writes (skeleton.SKELETONS' spare). A woman is built as for Lucia and gets a woman's body.
+KINDS = {"male": {"target": "jason", "piece": install.CARRIERS["jason"], "body": "ambient_malebodyalien"},
+         "female": {"target": "lucia", "piece": install.CARRIERS["lucia"], "body": "ambient_femalebb"}}
+PIECE, BODY = KINDS["male"]["piece"], KINDS["male"]["body"]  # what a character installed in Jason's place is read back as
 LIKE = "cs_lance_the_dancer"  # the man whose outfit the new one's is made from
 COLOUR, NORMAL = 0x120D713E5B4BC26B, 0xF912FFB0FEC5CCD3  # the two images build.py replaces (wardrobe.py)
 MODELS = "packs.rpf/packs/base/models/metapeds_player.rpf"
@@ -61,10 +65,11 @@ def make_id(name):
     return out or f"c{joaat(name):08x}"
 
 
-def body_name(cid):
+def body_name(cid, kind="male"):
     """The skeleton file holds its own name as text, so it is as long as the game's (the loader makes the same one)."""
-    out = f"csw_{cid}________"[:12] + f"_{joaat(cid):08x}"
-    assert len(out) == len(BODY)
+    keep = len(KINDS[kind]["body"]) - 9
+    out = f"csw_{cid}________"[:keep] + f"_{joaat(cid):08x}"
+    assert len(out) == len(KINDS[kind]["body"])
     return out
 
 
@@ -84,37 +89,37 @@ def parts(data):
     return data[:16], data[16:16 + virt], data[16 + virt:]
 
 
-def rename_piece(data, new):
+def rename_piece(data, new, was=PIECE):
     """A piece's file holds its name once, as a number."""
     head, virt, phys = parts(data)
-    old = struct.pack("<I", joaat(PIECE))
+    old = struct.pack("<I", joaat(was))
     if virt.count(old) != 1 or virt.find(old) % 4:
         raise Stop("The built model doesn't hold its name where it's expected.")
     return head + virt.replace(old, struct.pack("<I", joaat(new))) + phys
 
 
-def rename_body(data, new):
+def rename_body(data, new, was=BODY):
     """And a skeleton's twice, as text."""
     head, virt, phys = parts(data)
-    if virt.count(BODY.encode()) != 2:
+    if virt.count(was.encode()) != 2 or len(was) != len(new):
         raise Stop("The built skeleton doesn't hold its name where it's expected.")
-    return head + virt.replace(BODY.encode(), new.encode()) + phys
+    return head + virt.replace(was.encode(), new.encode()) + phys
 
 
 def from_glb(glb):
-    """Build the model for Jason's place, as install.py does. Returns (its files' folder, colour image, normal image, height)."""
+    """Build the model as install.py does for Jason's place, or Lucia's for a woman. Returns (its files' folder, images, height, kind)."""
     info = install.model_info(glb)
-    if info.get("target") != "male":
-        raise Stop("New characters need the male skeleton so far. Set Game skeleton to male and save again." if info.get("target") else
-                   "Open this file in the importer and save it from there.")
+    kind = info.get("target")
+    if kind not in KINDS:
+        raise Stop("Open this file in the importer and save it from there.")
     atlas, mod = os.path.join(BUILD, "atlas"), os.path.join(BUILD, "mod")
     say(step="textures", text="Combining the textures")
     tool([os.path.join(ROOT, "tools", "zdd", "atlas.py"), os.path.abspath(glb), atlas])
     say(step="model", text="Building the game's model files")
-    tool([os.path.join(ROOT, "tools", "zdd", "build.py"), "--textures", atlas, "--target", "jason", "--into", "jeans", "--game", GAME,
+    tool([os.path.join(ROOT, "tools", "zdd", "build.py"), "--textures", atlas, "--target", KINDS[kind]["target"], "--into", "jeans", "--game", GAME,
           "--mod", mod, "--vicerpf", install.VICERPF, "--own-skeleton", "--body"], isolated=True)
     images = [os.path.join(at(mod, install.STORE), f"{k:016x}.png") for k in (COLOUR, NORMAL)]
-    return mod, images, info.get("height")
+    return mod, images, info.get("height"), kind
 
 
 def from_archives(root, names):
@@ -182,14 +187,18 @@ def make(source, name, out):
         if not os.path.isfile(tool_):
             raise Stop(f"Part of VicePeds is missing, {what}: {tool_}")
     cid = make_id(name)
-    ped, piece, body = f"csw_{cid}_10", f"csw_{cid}_piece", body_name(cid)
+    kind = "male" if source in ("installed", "shelf") else install.model_info(source).get("target")
+    if kind not in KINDS:
+        raise Stop("Open this file in the importer and save it from there.")
+    was_piece, was_body = KINDS[kind]["piece"], KINDS[kind]["body"]
+    ped, piece, body = f"csw_{cid}_10", f"csw_{cid}_piece", body_name(cid, kind)
     install.clear(BUILD)
     os.makedirs(BUILD)
     try:
         names = os.path.join(BUILD, "names.txt")
         shutil.copy(install.NAMES, names)
         with open(names, "a", encoding="utf-8") as f:
-            f.write("\n".join(["", *[p + e for p in (PIECE, piece) for e in ENDS], BODY, body, LIKE, ped, ""]))
+            f.write("\n".join(["", *[p + e for p in (was_piece, piece) for e in ENDS], was_body, body, LIKE, ped, ""]))
         if source in ("installed", "shelf"):
             entry = install.load()[source]
             root = install.RPF if source == "installed" else install.SHELF
@@ -200,16 +209,17 @@ def make(source, name, out):
             mod, images, _ = from_archives(root, names)
             height = entry.get("height")
         else:
-            mod, images, height = from_glb(source)
+            mod, images, height, kind = from_glb(source)
 
         say(step="pack", text="Packing the character")
 
         def built(archive, f):
             with open(os.path.join(at(mod, archive), f), "rb") as o:
                 return o.read()
-        blobs = {"model": pack(names, "model", MODELS, [(f"{PIECE}{e}.zdd", f"{piece}{e}.zdd") for e in ENDS],
-                               {f"{piece}{e}.zdd": rename_piece(built(MODELS, f"{PIECE}{e}.zdd"), piece) for e in ENDS}),
-                 "body": pack(names, "body", BODIES, [(f"{BODY}.zft", f"{body}.zft")], {f"{body}.zft": rename_body(built(BODIES, f"{BODY}.zft"), body)})}
+        blobs = {"model": pack(names, "model", MODELS, [(f"{was_piece}{e}.zdd", f"{piece}{e}.zdd") for e in ENDS],
+                               {f"{piece}{e}.zdd": rename_piece(built(MODELS, f"{was_piece}{e}.zdd"), piece, was_piece) for e in ENDS}),
+                 "body": pack(names, "body", BODIES, [(f"{was_body}.zft", f"{body}.zft")],
+                              {f"{body}.zft": rename_body(built(BODIES, f"{was_body}.zft"), body, was_body)})}
         like = os.path.join(BUILD, "like")
         run(["convert", "-o", like, f"{KITS}/{LIKE}.zkit"], names)
         xml = next(os.path.join(d, f) for d, _, fs in os.walk(like) for f in fs)
@@ -223,16 +233,19 @@ def make(source, name, out):
                 blobs[k] = image(at(root, install.STORE), old)
         else:
             blobs.update(pack_images(names, cid, images))
+        if source not in ("installed", "shelf"):  # the model itself, so that places.py can put them in Jason's or Lucia's place
+            with open(source, "rb") as f:
+                blobs["source"] = f.read()
         with Image.open(images[0]) as im:
             mean = [round(x) for x in im.convert("RGB").resize((1, 1), Image.BOX).getpixel((0, 0))]
 
-        about, data = {"id": cid, "name": name, "height": height, "mean": mean, "made": time.strftime("%Y-%m-%d"), "parts": {}}, bytearray()
+        about, data = {"id": cid, "name": name, "height": height, "mean": mean, "body": kind, "made": time.strftime("%Y-%m-%d"), "parts": {}}, bytearray()
         for k, b in blobs.items():
             data += bytes(-len(data) % 16)
             about["parts"][k] = [len(data), len(b), hashlib.sha256(b).hexdigest()]
             data += b
         head = json.dumps(about, ensure_ascii=False).encode()
-        head = b"GTA6CHAR" + struct.pack("<II", FORMAT, len(head)) + head
+        head = b"GTA6CHAR" + struct.pack("<II", FORMAT_WOMAN if kind == "female" else FORMAT, len(head)) + head
         tmp = os.path.join(BUILD, "done.character")
         with open(tmp, "wb") as f:
             f.write(head + bytes(-len(head) % 16) + data)
@@ -243,7 +256,7 @@ def make(source, name, out):
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         shutil.copyfile(tmp, out + ".part")
         os.replace(out + ".part", out)
-        return {"file": os.path.abspath(out), "id": cid, "name": name, "key": f"{name64(ped):016x}", "size": os.path.getsize(out)}
+        return {"file": os.path.abspath(out), "id": cid, "name": name, "body": kind, "key": f"{name64(ped):016x}", "size": os.path.getsize(out)}
     finally:
         try:
             install.clear(BUILD)

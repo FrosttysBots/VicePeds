@@ -395,7 +395,9 @@ def main():
                 continue
             face = any(k in name[len(t["prefix"]):] for k in FACE)
             # pieces without cull regions, which no hide list reaches
-            bare = a.hide_target and any(k in name for k in ("_eyecap", "lashes", "brows"))
+            # and the head itself, with its eyes and distance versions: its eyelids and mouth have no region either (seen
+            # in game 2026-12-19). Only the target has these pieces.
+            bare = a.hide_target and (any(k in name for k in ("_eyecap", "lashes", "brows")) or name.startswith(t["head"]))
             if not (bare or (face and a.hide_face) or (not face and a.hide_clothes)):
                 continue
             try:
@@ -425,6 +427,17 @@ def main():
         with tempfile.TemporaryDirectory() as folder:
             v.run("extract", "-o", folder, OUTFITS)
             shared = wardrobe.shared_kits(folder, wardrobe.records(text.split("\n"))[0], own=dress["own"])
+            if a.hide_target and dress.get("blank_refs"):  # what its own outfit file draws that no hide list reaches
+                own_path = next((os.path.join(at, dress["own"]) for at, _, files in os.walk(folder) if dress["own"] in files), None)
+                if not own_path:
+                    raise SystemExit(f"{dress['own']} is not in {OUTFITS}")
+                data, n = wardrobe.blank_outfit_refs(open(own_path, "rb").read(), dress["blank_refs"])
+                if not n:
+                    raise SystemExit(f"{dress['own']}: none of {', '.join(dress['blank_refs'])} found")
+                dest = os.path.join(a.mod, *OUTFITS.split("/"), dress["own"])
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                open(dest, "wb").write(writer.sized(data, b""))
+                print(f"  {dress['own']}: {n} kit copies draw nothing")
         print(f"outfits: {len(shared):,} kits and items are worn by other characters and stay as they are")
         text, changed = wardrobe.redirect(text, a.kits, shared, carrier=dress["carrier"], pick=dress["lower"],
                                           images=bool(a.textures), like=dress["like"])

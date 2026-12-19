@@ -18,6 +18,9 @@ int wmain(int argc, wchar_t** argv) {
     write(L"VicePeds.ini", menu + "\r\n[my_list]\r\ncs_cal=\r\n[recent]\r\ncs_abel=\r\n");
     write(L"Custom Characters\\loader\\CustomCharacters.exe", "x");
     write(L"Custom Characters\\loader\\list.txt", "41938395c43c4a52\t9.15\tRobot\tRobot.character\n98abec4b79092d2f\t1.92\tNeon Runner\tNeon Runner.character\n");
+    // the Jason / Lucia build's card: a build half way (sh tests/menushot.sh build ... with MENUSHOT_BUILD=1)
+    if (GetEnvironmentVariableW(L"MENUSHOT_BUILD", nullptr, 0))
+        write(L"Custom Characters\\loader\\places-status.txt", "Building Neon Runner as Jason and Night Rider as Lucia, step 4 of 7: Packing the game's archives\n3\t7\n");
     fake::start(0xFBF1DAE41545B75Dull);
     if (!LoadLibraryW((mods + L"VicePeds.asi").c_str())) return 4;
     const auto keys = [](std::initializer_list<DWORD> list) { for (DWORD k : list) fake::press(k); };

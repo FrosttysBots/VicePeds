@@ -33,6 +33,9 @@ struct Loaded {
     float height;       // metres
     std::string name;   // "Spider-Man"
     std::string file;   // "Spider-Man.character"
+    bool female = false; // built on Lucia's skeleton (the loader says so from 1.1.0 on)
+    std::string ped;     // the game's name for them, "csw_spider_man_10" (from 1.1.2 on)
+    bool source = false; // carries its model, so it can be built into Jason's or Lucia's place (from 1.1.3 on)
 };
 struct LeftOut {
     std::string file;  // empty: about the whole start
@@ -48,6 +51,28 @@ Start start();
 
 // One line of the loader's list (loader\list.txt). Exposed for the test.
 void readLine(const std::string& line, Start* out);
+
+// Who is set to be Jason (WHO 0) or Lucia (1): a .character file's name, or "" for the game's own. Kept in
+// loader\places.txt, one "jason<TAB>file" line each, which the loader reads too.
+std::string place(int who);
+bool setPlace(int who, const std::string& file);
+// The same file's lines, parsed; PRESENT (if given) says which have a line ("jason<TAB>" is the game's own, chosen).
+// Exposed for the test.
+void readPlaces(const std::string& text, std::string out[2], bool present[2] = nullptr);
+// Who was in the game's files at this start (loader\places-built.txt, written by places.py), read once.
+std::string builtAtStart(int who);
+// What places.py says it is doing (loader\places-status.txt): "" when nothing.
+std::string placesStatus();
+// How far its build is, 0 to 1, from the same file's second line; -1 when it doesn't say.
+float placesProgress();
+// Starts places.py (how: loader\importer.json, which the importer writes), unless the one started before still runs.
+// False when it can't: no note from the importer, or Windows refused.
+bool buildPlaces();
+// Whether the importer left its note (so buildPlaces can work).
+bool canBuildPlaces();
+// For CustomCharacters.dll, as the game starts: when places.txt asks for something the game's files don't have (and
+// places.py hasn't already said why it can't), runs places.py in a window of its own and waits up to WAIT_MS.
+void finishPlaces(DWORD waitMs);
 
 // Whether the next start loads the characters (a file loader\off.txt says no).
 bool loadsAtStart();

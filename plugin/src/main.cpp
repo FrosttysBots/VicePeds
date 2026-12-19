@@ -32,6 +32,7 @@
 #include "swap.h"
 #include "phone.h"
 #include "lead.h"
+#include "places.h"
 #include "util.h"
 #include "welcome.h"
 
@@ -475,6 +476,7 @@ Item changeItem(const std::string& label, const std::string& name, uint64_t key)
 int g_searchPage = -1;
 int g_firstGroupPage = -1, g_myListPage = -1, g_recentPage = -1, g_customPage = -1, g_characterPage = -1, g_settingsPage = -1;
 int g_movementPage = -1, g_speedPage = -1, g_jumpPage = -1;
+int g_placesPage = -1, g_pickPage = -1, g_pickFor = 0;  // Jason and Lucia; whose pick is being chosen
 int g_locationPage = -1, g_colorPage = -1, g_keybindsPage = -1;
 
 // Settings -> Keybinds: the action waiting for its new key (-1: none), and why the last key was refused.
@@ -509,7 +511,7 @@ void surpriseMe() {
     if (swap::changeTo(m->key, m->label)) addRecent(m->name), g_picked = true;
 }
 void backHome() {
-    if (swap::backToOwn()) g_picked = true;
+    if (swap::backToOwn()) g_picked = true, places::holdOff();
 }
 
 custom::Loaded g_character{};  // whose page is open
@@ -573,6 +575,86 @@ void buildCustom(Page& p) {
         it.value = c.fitted ? "Not saved as a character" : "Not fitted";
         it.stage = "Open it in the importer first";
         p.items.push_back(std::move(it));
+    }
+}
+
+// ---- Jason and Lucia: a character of your own for each (places.h) ----
+// The name of who is set for WHO, "" for the game's own, and "(not loaded)" when the file wasn't loaded at this start.
+std::string pickName(int who, const custom::Start& now) {
+    const std::string file = custom::place(who);
+    std::string name;
+    for (const custom::Loaded& c : now.loaded)
+        if (c.file == file) name = c.name;
+    if (name.empty() && !file.empty()) name = file.substr(0, file.rfind('.'));
+    if (file.empty()) name = std::string("Normal ") + places::name(who);
+    // in the game's files only from the next start: until then the right-away change stands in
+    if (custom::builtAtStart(who) != file) name += " (next start)";
+    return name;
+}
+
+void buildPlaces(Page& p) {
+    const custom::Start now = custom::start();
+    for (int who = 0; who < 2; who++) {
+        const std::string pick = pickName(who, now);
+        Item it{places::name(who), [who] { g_pickFor = who, g_pages[g_pickPage].sel = 0; }, g_pickPage};
+        it.value = pick;
+        it.detail = std::string("Choose who ") + places::name(who) + " is";
+        p.items.push_back(std::move(it));
+    }
+    const std::string doing = custom::placesStatus();
+    if (!doing.empty()) {
+        p.items.push_back(heading("Now"));
+        p.items.push_back({doing, nullptr, -1, doing});
+    }
+    p.items.push_back(heading("How it works"));
+    p.items.push_back({"VicePeds builds your picks into the game while you play", nullptr});
+    p.items.push_back({"From the next start the game itself draws them: switching,", nullptr});
+    p.items.push_back({"missions, your partner and cutscenes", nullptr});
+    p.items.push_back({"Until then you become them for a moment instead", nullptr});
+    if (!custom::canBuildPlaces()) p.items.push_back({"Open the importer once so VicePeds can build them in", nullptr});
+}
+
+void setPick(int who, const custom::Loaded* c) {
+    const std::string old = custom::place(who);
+    if (!custom::setPlace(who, c ? c->file : std::string())) return notifyf("Couldn't save it (error %lu)", GetLastError());
+    places::changed(who);
+    // Normal again while you are the old pick as that lead: back to the game's own
+    if (!c && swap::isChanged() && places::whoOf(lead::noted()) == who) {
+        for (const custom::Loaded& l : custom::start().loaded)
+            if (l.file == old && swap::currentModelKey() == l.key) backHome();
+    }
+    if (c && !c->source)
+        notifyf("%s was saved with an older importer: open it in the importer and Save as new character again to build it in", c->name.c_str());
+    const bool building = custom::builtAtStart(who) != custom::place(who) && custom::buildPlaces();
+    if (c) notifyf(building ? "%s is now %s: building it in for the next start" : "%s is now %s", places::name(who), c->name.c_str());
+    else notifyf(building ? "%s will be the game's own again from the next start" : "%s is the game's own again", places::name(who));
+}
+
+void buildPick(Page& p) {
+    const int who = g_pickFor;
+    const bool female = who == 1;
+    p.title = std::string(places::name(who)) + " as...";
+    const std::string set = custom::place(who);
+    Item normal{std::string("Normal ") + places::name(who), [who] { setPick(who, nullptr); }};
+    normal.value = set.empty() ? "Set" : "";
+    normal.stage = std::string("The game's own ") + places::name(who);
+    p.items.push_back(std::move(normal));
+    p.items.push_back(heading(female ? "Your female characters" : "Your male characters"));
+    int shown = 0;
+    for (const custom::Loaded& c : custom::start().loaded) {
+        if (c.female != female) continue;
+        Item it{c.name, [who, c] { setPick(who, &c); }};
+        it.value = c.file == set ? "Set" : c.source ? "" : "Save again";
+        it.detail = c.source ? std::string("Be ") + c.name + " whenever you are " + places::name(who)
+                             : std::string("Saved with an older importer: only right away, not built in. Save ") + c.name +
+                                   " again in the importer";
+        it.model = c.key;
+        p.items.push_back(std::move(it));
+        shown++;
+    }
+    if (!shown) {
+        p.items.push_back({female ? "None yet: in the importer, set Game skeleton to female" : "None yet: save a character with the importer", nullptr});
+        p.items.push_back({female ? "and Save as new character" : "(Game skeleton: male)", nullptr});
     }
 }
 
@@ -678,6 +760,7 @@ void buildMain(Page& p) {
     p.items.push_back({"Recent", nullptr, g_recentPage});
     p.items.push_back({"My list", nullptr, g_myListPage});
     p.items.push_back({"Custom Characters", nullptr, g_customPage, "", std::to_string(custom::start().loaded.size())});
+    p.items.push_back({"Jason and Lucia", nullptr, g_placesPage, "Choose who Jason and Lucia are"});
     p.items.push_back(heading("All characters"));
     // Leads and story characters first: they are the ones people look for.
     for (int i = kPedGroupCount - 1; i >= 0; i--) {
@@ -890,6 +973,8 @@ void buildStaticPages() {
     g_recentPage = addPage(Page{"Recent", {}, 0, buildRecent});
     g_customPage = addPage(Page{"Custom Characters", {}, 0, buildCustom});
     g_characterPage = addPage(Page{"Character", {}, 0, buildCharacter});
+    g_placesPage = addPage(Page{"Jason and Lucia", {}, 0, buildPlaces});
+    g_pickPage = addPage(Page{"Pick", {}, 0, buildPick});
     g_movementPage = addPage(Page{"Movement", {}, 0, buildMovement});
     g_speedPage = addPage(Page{"Walk and run speed", {}, 0, buildSpeed});
     g_jumpPage = addPage(Page{"Jump height", {}, 0, buildJump});
@@ -1498,6 +1583,30 @@ void drawPointer(const mouse::Frame& m) {
     if (!style::image("pointer", m.x - 0.1067f * w, m.y - 0.06f * h, w, h)) style::rect(m.x, m.y, 0.006f * u, 0.010f, kWhite);
 }
 
+// The card for the Jason / Lucia build, while it runs and for a while once it is ready.
+void buildCardTick() {
+    const ULONGLONG now = GetTickCount64();
+    static ULONGLONG readAt = 0, readyAt = 0;
+    static std::string line;
+    static float progress = -1;
+    if (now - readAt > 500) {
+        readAt = now;
+        line = custom::placesStatus();
+        progress = custom::placesProgress();
+        if (line.rfind("Ready", 0) != 0) readyAt = 0;
+        else if (!readyAt) readyAt = now;
+    }
+    const bool ready = readyAt != 0;
+    if (!line.empty() && progress >= 0 && (!ready || now - readyAt < 12000)) {
+        const size_t colon = line.find(": ");
+        welcome::drawBuild(ready ? "Your Jason and Lucia are ready"
+                                 : "Building your Jason and Lucia" + (progress >= 0 ? " (" + std::to_string(int(progress * 100)) + "%)" : std::string()),
+                           ready ? "They go in when you close the game. Restart to see them"
+                                 : (colon == std::string::npos ? line : line.substr(colon + 2)) + ". Keep playing",
+                           ready ? 1.0f : progress, preview::aspect());
+    }
+}
+
 // The notice on loading into the game. Opening the menu ends it: its reader has found the key.
 void welcomeTick() {
     static welcome::Arrival arrival;
@@ -1597,7 +1706,27 @@ void scriptMain() {
         }
         preview::setTurning(turn);
         welcomeTick();
+        buildCardTick();
         lead::tick(swap::isChanged());
+        places::tick(!g_stack.empty());
+        {   // how the Jason / Lucia build is going (places.py's status line), as a notification when it changes
+            static ULONGLONG lastRead = 0;
+            static std::string lastStatus;
+            static bool building = false;
+            if (GetTickCount64() - lastRead > 1500) {
+                lastRead = GetTickCount64();
+                const std::string now = custom::placesStatus();
+                if (now != lastStatus) {
+                    // the card shows the steps; a message only for what goes wrong
+                    if (!now.empty() && now.rfind("Building", 0) != 0 && now.rfind("Ready", 0) != 0) notifyf("%s", now.c_str());
+                    else if (building) notifyf("Your Jason and Lucia are built in");
+                    building = !now.empty() && now.rfind("Ready", 0) != 0;
+                    if (now.rfind("Ready", 0) == 0)
+                        notifyf("Done. Close the game whenever you like: they go in as it closes");
+                    lastStatus = now;
+                }
+            }
+        }
         phone::tick(swap::isChanged() && !lead::covers());  // a phone app in a swapped ped crashes the game without lead
         if (!g_stack.empty()) {
             for (const Bind& b : g_binds) blockGameKey(static_cast<int>(b.key));
