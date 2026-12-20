@@ -169,8 +169,25 @@ def whole(entry, root):
     return bool(entry) and all(mark(at(root, rel)) == m for rel, m in entry["files"].items())
 
 
+# Written by places.py when the game starts while another places.py still waits for it to close (a quick restart,
+# GitHub issue 4): the game is held until that one has put the files in, so it can go ahead. The writer keeps it fresh
+# while it waits; older than HANDOVER_S means it stopped waiting (or was stopped), and the game may have its files open.
+HANDOVER = os.path.join(WORK, "game-starting")
+HANDOVER_S = 20
+HANDOVER_WAIT_S = 13 * 60  # CustomCharacters.dll holds the game for 15 minutes at most
+
+
+def handed_over():
+    try:
+        return time.time() - os.path.getmtime(HANDOVER) < HANDOVER_S
+    except OSError:
+        return False
+
+
 def running():
     if os.environ.get("CHARACTERSWAP_STARTING"):  # run by CustomCharacters.dll as the game starts, before it opens its files
+        return False
+    if handed_over():
         return False
     try:
         out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, creationflags=QUIET, timeout=60).stdout.decode(errors="replace").lower()
@@ -344,8 +361,9 @@ def exchange(new, new_root):
     clear(OLD)
 
 
-# What VicePeds' vicerpf_mods.dll logs since 1.0.1, when it opens rebuilt files on any drive (a VODKA on drive G: too).
-ANY_DRIVE = "rebuilt files open through Windows' own".encode("utf-16-le")
+# What VicePeds' vicerpf_mods.dll logs since 1.0.5, when it leaves the game's entry point alone so that loaders which check
+# it still load (bbc-mods, issue 5). Older ones change it, and those before 1.0.1 can't open rebuilt files on drive G:.
+NEWEST = "left as it is; the start-up".encode("utf-16-le")
 
 
 def place_mod_loader(mods=None):
@@ -356,7 +374,7 @@ def place_mod_loader(mods=None):
         return os.path.exists(to)
     try:
         with open(to, "rb") as f:
-            older = ANY_DRIVE not in f.read()
+            older = NEWEST not in f.read()
     except OSError:
         older = True
     if older:

@@ -232,7 +232,7 @@ index 4631f1d..fa7295f 100644
      fn a_cut_off_archive_for_a_nested_one_is_refused() {
          let ctx = ctx();
 diff --git a/tools/modloader/vicerpf_mods.cpp b/tools/modloader/vicerpf_mods.cpp
-index a7058c6..8a870bf 100644
+index a7058c6..da3b7d9 100644
 --- a/tools/modloader/vicerpf_mods.cpp
 +++ b/tools/modloader/vicerpf_mods.cpp
 @@ -18,6 +18,7 @@
@@ -396,3 +396,42 @@ index a7058c6..8a870bf 100644
  }
  
  // The archive signature check. Mounting an archive runs `check = !(device->flags & 1)` and, when set,
+@@ -343,7 +431,20 @@ void hookFiles() {
+     }
+ }
+ 
+-// The title's entry point: its imports are bound by now.
++// Where to hook to run once the imports are bound. The title's entry point is MSVC's mainCRTStartup: sub rsp,28h;
++// call (the security cookie); add rsp,28h; jmp to the C runtime's start-up. That start-up is hooked, and the entry
++// point's own bytes are left alone: other loaders check them before they hook it themselves (bbc-mods' xinput1_4.dll
++// compares the 14 bytes as the layer maps the image, and quietly loads nothing when they differ: VicePeds issue 5).
++// Any other shape: the entry point.
++void* startOf(uint8_t* entry) {
++    static const uint8_t head[] = {0x48, 0x83, 0xEC, 0x28, 0xE8}, tail[] = {0x48, 0x83, 0xC4, 0x28, 0xE9};
++    if (memcmp(entry, head, sizeof head) != 0 || memcmp(entry + 9, tail, sizeof tail) != 0) return entry;
++    int32_t rel;
++    memcpy(&rel, entry + 14, sizeof rel);
++    return entry + 18 + rel;
++}
++
++// The title's entry point (or the start-up it jumps to): its imports are bound by now.
+ void* hkEntry(void* a, void* b, void* c, void* d) {
+     hookFiles();
+     return g_entry(a, b, c, d);
+@@ -364,10 +465,12 @@ void install(uint8_t* base, bool bound = false) {
+         return;
+     }
+     if (bound) return hookFiles();
+-    void* entry = base + g_entryRva;
+-    MH_STATUS st = MH_CreateHook(entry, reinterpret_cast<void*>(&hkEntry), reinterpret_cast<void**>(&g_entry));
+-    if (st == MH_OK) st = MH_EnableHook(entry);
+-    logf(L"entry point at %p: %S", entry, MH_StatusToString(st));
++    uint8_t* entry = base + g_entryRva;
++    void* at = startOf(entry);
++    MH_STATUS st = MH_CreateHook(at, reinterpret_cast<void*>(&hkEntry), reinterpret_cast<void**>(&g_entry));
++    if (st == MH_OK) st = MH_EnableHook(at);
++    if (at == entry) logf(L"entry point at %p: %S", entry, MH_StatusToString(st));
++    else logf(L"entry point at %p left as it is; the start-up it goes on to, at %p: %S", entry, at, MH_StatusToString(st));
+ }
+ 
+ struct UNICODE_STR { USHORT Length, MaximumLength; PWSTR Buffer; };

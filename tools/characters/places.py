@@ -165,6 +165,29 @@ def built_text(result):
     return f"build\t{BUILD}\n" + "".join(f"{who}\t{m['file'] if m else ''}\n" for who, m in result.items() if m is not None)
 
 
+def hand_over(lock):
+    """At game start, while the places.py the menu started still has the lock (it builds, or waits for the game to close):
+    tell it the game is held here, and wait until it has put the files in. True with the lock, False when it took too long
+    (the game then starts without them, and they go in when it closes)."""
+    status("Putting your Jason and Lucia in before the game starts")
+    give_up = time.time() + install.HANDOVER_WAIT_S
+    try:
+        while time.time() < give_up:
+            with open(install.HANDOVER, "w") as f:  # kept fresh: the other one goes ahead only while this waits
+                f.write(str(os.getpid()))
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                time.sleep(2)
+        return False
+    finally:
+        try:
+            os.remove(install.HANDOVER)
+        except OSError:
+            pass
+
+
 def apply():
     starting = bool(os.environ.get("CHARACTERSWAP_STARTING"))
     os.makedirs(install.WORK, exist_ok=True)
@@ -174,7 +197,9 @@ def apply():
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
             break
         except OSError:
-            if starting:  # the one the menu started builds on and waits for the game to close: no use holding up the start
+            if starting:  # the one the menu started still has it: the game is held here, so it may put them in now
+                if hand_over(lock):
+                    break
                 status("Your Jason and Lucia are still being built: they go in when you close the game")
                 return
             if os.environ.get("CHARACTERSWAP_FROM_MENU"):  # another of these has it, and sees a new choice itself
