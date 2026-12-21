@@ -21,6 +21,7 @@ add_library(VicePeds SHARED
   plugin/src/phone.cpp
   plugin/src/lead.cpp
   plugin/src/places.cpp
+  plugin/src/saves.cpp
  
   plugin/src/preview.cpp
   plugin/src/follow.cpp

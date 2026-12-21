@@ -16,9 +16,11 @@ pack` writes it back into the entry (values only: no array changes size). All of
 """
 import argparse
 import array
+import collections
 import json
 import os
 import re
+import struct
 import sys
 
 ID, PARENT, LOOK = "<_0x65121749>0x", "<_0x080EEC39>0x", "<_0xE13EBAF8>0x"
@@ -65,23 +67,75 @@ def piece_names(kits_json):
     return out
 
 
-def shared_kits(folder, kit_ids, own=OWN_OUTFITS):
+NEAR = 16  # words each side of a kit id in which a real mention of it has another kit id
+
+
+def lone_at(data, words, value, ids):
+    """Where the outfit file DATA (WORDS, its 32-bit words) holds the kit id VALUE only once, amid other bytes: the two
+    words next to it; None where it is a real mention. Real mentions are there more than once, or next to a small
+    number, or with another kit id within NEAR words (a list of them, or a kit's copy with its parent's id), or next to
+    a word the file holds more than once (a marker, as in a list of names and kinds)."""
+    pat, hits = struct.pack("<I", value), []
+    at = data.find(pat)
+    while at != -1:
+        if at % 4 == 0:
+            hits.append(at // 4)
+        at = data.find(pat, at + 1)
+    if len(hits) != 1:
+        return None
+    i = hits[0]
+    if i == 0 or i + 1 >= len(words) or words[i - 1] < 0x10000 or words[i + 1] < 0x10000:
+        return None
+    if any(words[j] in ids for j in range(max(0, i - NEAR), min(len(words), i + NEAR + 1)) if j != i):
+        return None
+    near = words[i - 1], words[i + 1]
+    if any(data.count(struct.pack("<I", w)) > 1 for w in near):
+        return None
+    return near
+
+
+def shared_kits(folder, kit_ids, own=OWN_OUTFITS, chance=None):
     """The ids of `kit_ids` that the outfit file of any character but the target names. FOLDER holds the extracted
-    .zkit files of packs.rpf/packs/base/data/character_kits_streamed.rpf."""
-    ids, out, files, found_own = {int(k, 16): k for k in kit_ids}, set(), 0, False
+    .zkit files of packs.rpf/packs/base/data/character_kits_streamed.rpf. An id a file holds once (lone_at) next to
+    words no other file holds is there by chance and doesn't count: the 2,715 files hold 128 million words, so about
+    one kit id in fifty turns up somewhere by chance. Seen 2026-12-21: such ids are a men's item in a women's file or
+    back as often as not (19 to 18; real mentions 94,688 to 6,960), and as many as 21,251 random numbers give (97 to
+    88), while an id held once next to words many files hold is a real mention (115 to 1). Jason's T-shirt AFEC22C6,
+    which his own file names 16 times, is in a swimsuit woman's file only that way, so it stayed on him over the
+    character; so did 16 more of his clothes and 15 of Lucia's. CHANCE, a set, gets the ids held only by chance."""
+    ids, out, paths, others, found_own, maybe = {int(k, 16): k for k in kit_ids}, set(), [], 0, False, {}
     for at, _, names in os.walk(folder):
-        for name in names:
-            if not name.endswith(".zkit"):
+        paths += [os.path.join(at, n) for n in names if n.endswith(".zkit")]
+    for path in paths:
+        if os.path.basename(path) == own:
+            found_own = True
+            continue
+        others += 1
+        with open(path, "rb") as f:
+            data = f.read()
+        words = array.array("I", data[:len(data) // 4 * 4])
+        for x in set(words) & ids.keys():
+            if ids[x] in out:
                 continue
-            if name == own:
-                found_own = True
-                continue
-            files += 1
-            with open(os.path.join(at, name), "rb") as f:
+            near = lone_at(data, words, x, ids)
+            if near is None:
+                out.add(ids[x])
+            else:
+                maybe.setdefault(ids[x], set()).update(near)
+    if not others or not found_own:
+        raise ValueError(f"{folder}: {others} outfit files, the target's own {'found' if found_own else 'missing'}")
+    maybe = {k: near for k, near in maybe.items() if k not in out}
+    need, held = set().union(*maybe.values()), collections.Counter()
+    if need:
+        for path in paths:  # how many files hold each word next to a lone id
+            with open(path, "rb") as f:
                 data = f.read()
-            out.update(ids[x] for x in set(array.array("I", data[:len(data) // 4 * 4])) & ids.keys())
-    if not files or not found_own:
-        raise ValueError(f"{folder}: {files} outfit files, the target's own {'found' if found_own else 'missing'}")
+            held.update(set(array.array("I", data[:len(data) // 4 * 4])) & need)
+    for k, near in maybe.items():
+        if any(held[w] > 1 for w in near):
+            out.add(k)
+        elif chance is not None:
+            chance.add(k)
     return out
 
 

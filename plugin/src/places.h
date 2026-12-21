@@ -13,8 +13,9 @@ int whoOf(uint32_t lead);
 const char* name(int who);
 
 // Every frame, after lead::tick. MENU_OPEN: the F3 menu has the keys.
-// Also keeps the game's character switch from starting in a ped a swap made (the switch crashes the game there):
-// holding the wheel key (VODKA's DpadRight, E) first brings you back to your own ped, and RB (Q) waits till then.
+// Also keeps the game's character switch from starting in a ped a swap made (the switch crashes the game there): the
+// wheel's controls are off in that ped, and holding the wheel (VODKA's DpadRight: E, the pad's d-pad right, or the
+// game's wheel control) first brings you back to your own ped; RB (Q) and the pad's d-pad wait till then.
 void tick(bool menuOpen);
 // "Back to my own character": stay yourself as this lead until you switch, or a new pick is set.
 void holdOff();

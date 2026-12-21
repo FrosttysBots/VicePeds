@@ -372,7 +372,7 @@ void finishPlaces(DWORD waitMs) {
     bool same = true;
     for (int i = 0; i < 2; i++) same &= !present[i] || want[i] == built[i];
     // built by an older build (places.py's BUILD): built again when a place is set
-    constexpr const char* kPlacesBuild = "build\t6\r\n";  // places.py writes Windows line ends
+    constexpr const char* kPlacesBuild = "build\t7\r\n";  // places.py writes Windows line ends
     const bool anySet = (present[0] && !want[0].empty()) || (present[1] && !want[1].empty());
     if (anySet && readSmall(dir + L"places-built.txt").find(kPlacesBuild) == std::string::npos) same = false;
     if (same) return;

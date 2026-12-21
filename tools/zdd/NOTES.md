@@ -652,6 +652,15 @@ and item they use (Jason's: player_story000_01.zkit). Edits in the .zmt reach th
 - `wardrobe.shared_kits`: items another character's file names are left alone. 540 trousers and 2,472 clothes items changed;
   of the 3,033 changed records 0 are named by another character's file. Cost: in a shared pair of trousers Jason is himself, and a shared
   top shows over the character (tops have no regions). He owns one such top, AFEC22C6 (tshirtcrewneck_mr1_012).
+- **2026-12-21: AFEC22C6 isn't shared after all.** It showed over a player's character (white T-shirt and a band of chest).
+  The one other file holding it, a_f_x_aa_beachpop_swim_mixed_mid_00 (a women's file), has it once, amid words no other
+  file holds: chance, as 2,715 files of 128 million words hold about one kit id in fifty somewhere. Real mentions are
+  named more than once, or sit by another kit id, a small number or a marker word many files hold (lists of a name and
+  its kind: 80055F78/4740587A/44E21C90 before, 3AA5D196/99A5E7AE after). Checks: lone ids amid one-off words are a men's
+  item in a women's file or back 19 times to 18 (real mentions 94,688 to 6,960), and 97 of them against 88 for 21,251
+  random numbers; lone ids by marker words 115 to 1. `wardrobe.shared_kits` now leaves the chance ones out (lone_at):
+  17 more of Jason's clothes and 15 of Lucia's are his or hers alone (places.py BUILD 7). 0FC8E536, Lucia's tights,
+  stays shared: the same three words around it in two files.
 - Still shared: his brows and lashes are blank files, and 3 and 7 other characters use those items.
 - Mod: work/writer/mod_character4. Its model files are mod_character3's; Test.glb is no longer where it was, and
   Downloads/model_male.glb gives slightly different meshes. Previous archive: work/eye_probe/previous_mod_character3.rpf.

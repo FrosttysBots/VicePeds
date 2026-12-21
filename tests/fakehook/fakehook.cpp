@@ -25,6 +25,13 @@ bool loadingScreen, fadedOut;
 std::vector<std::string> drawn, notes, strokes, pictures;
 std::vector<std::pair<float, float>> drawnAt;
 bool hasMouse;
+bool wheelControl, padWheel, switching, inVehicle;  // the switch tests: the wheel held, a switch under way, in a car
+std::map<uint64_t, int> disables;                    // DISABLE_CONTROL_ACTION calls, by control
+int padNavBlocks;                                    // frames the pad's d-pad was kept from the game
+uint32_t savesWaiting;                               // the game's saves waiting under the hold
+bool savesHeld;
+int savesMade;
+bool autosaveBusy;                                   // the game's autosave is being written
 float mouseX, mouseY;
 int mouseWheel, mouseButtons;
 std::string fields(const char* kind, std::initializer_list<float> v, uint32_t c, int i) {
@@ -55,6 +62,12 @@ uint64_t* nativeCall() {
     Body* b = body(args[0]);
     switch (id) {
     case 0x6471F11FF69D8A77ull: give(Entity{player, 0}); break;                                       // PLAYER_PED_ID
+    case 0x6A8DA5B50C5DE432ull: give(wheelControl && uint32_t(args[1]) == 0x972F8D1Eu ? 1 : 0); break;  // IS_CONTROL_PRESSED
+    case 0xF863094301664992ull: ++disables[uint32_t(args[1])]; break;                                // DISABLE_CONTROL_ACTION
+    case 0xAD6886E212DF34E0ull: give(switching ? 1 : 0); break;                                      // IS_PLAYER_SWITCH_IN_PROGRESS
+    case 0xE5D157829F6B52FEull: give(Entity{inVehicle ? 999u : 0u, 0}); break;                       // GET_VEHICLE_PED_IS_USING
+    case 0x0430B50DC8065BD9ull: give(!fadedOut && !loadingScreen ? 1 : 0); break;                    // IS_SCREEN_FADED_IN
+    case 0x805BFB3500369134ull: give(b && b->visible ? 1 : 0); break;                                // IS_ENTITY_VISIBLE
     case 0x0AB768C90340657Cull: player = args[1]; give(1); break;                                     // CHANGE_PLAYER_PED
     case 0x6F9A64F38E2B40A7ull: give(loadingScreen ? 1 : 0); break;                                   // GET_IS_LOADING_SCREEN_ACTIVE
     case 0x20D007B80AB8D37Full: give(fadedOut ? 1 : 0); break;                                        // IS_SCREEN_FADED_OUT
@@ -88,7 +101,20 @@ uint64_t* nativeCall() {
 }
 void keyboardHandlerRegister(KeyboardHandler h) { keys = h; }
 void keyboardHandlerUnregister(KeyboardHandler) {}
-void blockGameInput(uint32_t) {}
+void blockGameInput(uint32_t what) { if (what & VH_BLOCK_PAD_NAV) ++padNavBlocks; }
+BOOL getPadState(VhPad* out) {
+    memset(out, 0, sizeof *out);
+    out->buttons = padWheel ? 0x0008 : 0;  // XINPUT_GAMEPAD_DPAD_RIGHT
+    return TRUE;
+}
+// ViceHook's save guard: a save asked for while held waits, and is made once the hold is let go.
+uint32_t holdGameSaves(DWORD ms) {
+    savesHeld = ms != 0;
+    if (!savesHeld && savesWaiting) savesWaiting = 0, ++savesMade;
+    return savesWaiting;
+}
+void dropHeldSaves(uint32_t bits) { savesWaiting &= ~bits; }
+int autosaveRunning() { return autosaveBusy ? 1 : 0; }
 void blockGameKey(int) {}
 void drawRect(float x, float y, float w, float h, uint32_t c) { strokes.push_back(fields("r", {x, y, w, h}, c, 0)); }
 void drawText(const char* t, float x, float y, float size, uint32_t c, int align) {
@@ -216,6 +242,33 @@ float listScroll(float* at) {
         tx = x, ty = y, th = h;
     }
     return best;
+}
+void wheel(bool control, bool pad) { wheelControl = control, padWheel = pad; }
+void switchUnderWay(bool on) { switching = on; }
+void vehicle(bool on) { inVehicle = on; }
+int disabled(uint32_t control) { const int n = disables[control]; disables.clear(); return n; }
+int padBlocks() { const int n = padNavBlocks; padNavBlocks = 0; return n; }
+void wantSave() { savesWaiting |= 4; }
+int saves() { return savesMade; }
+bool holding() { return savesHeld; }
+void gameMoves(uint64_t model) {
+    world[++nextId] = {model, body(player) ? body(player)->at : Vector3{}, 0, true, false};
+    player = nextId;
+}
+void autosaving(bool on) { autosaveBusy = on; }
+void hideAway(uint64_t model) {
+    for (auto& b : world)
+        if (b.first != player && b.second.model == model) b.second.at = {4000, 4000, 2500}, b.second.visible = false, b.second.frozen = true;
+}
+bool parked(uint64_t model, bool* visible, bool* frozen, Vector3* at) {
+    for (const auto& b : world)
+        if (b.first != player && b.second.model == model) return *visible = b.second.visible, *frozen = b.second.frozen, *at = b.second.at, true;
+    return false;
+}
+bool standsFree(uint64_t model) {
+    for (const auto& b : world)
+        if (b.first != player && b.second.model == model && b.second.visible && !b.second.frozen) return true;
+    return false;
 }
 void print() { for (const std::string& d : drawn) printf("    | %s\n", d.c_str()); }
 }  // namespace fake

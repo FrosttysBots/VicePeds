@@ -32,9 +32,9 @@ LOADER = os.path.join(FOLDER, "loader")
 WANT, BUILT, STATUS = (os.path.join(LOADER, n) for n in ("places.txt", "places-built.txt", "places-status.txt"))
 RECORD = os.path.join(install.WORK, "places.json")
 WHO = {"jason": "Jason", "lucia": "Lucia"}
-# Raised when the build itself changes (2: heads and Lucia's teeth hidden; 3: Jason's brows item; 4: his brows kit; 5: own outfit files; 6: the carrier asks for the face kits' draw-nothing versions): what an older one built is built again.
+# Raised when the build itself changes (2: heads and Lucia's teeth hidden; 3: Jason's brows item; 4: his brows kit; 5: own outfit files; 6: the carrier asks for the face kits' draw-nothing versions; 7: clothes that other characters' files hold only by chance are the lead's own and draw nothing): what an older one built is built again.
 # CustomCharacters.dll knows it too (custom.cpp, kPlacesBuild), from places-built.txt's "build" line.
-BUILD = 6
+BUILD = 7
 KIND = {"jason": "male", "lucia": "female"}
 
 

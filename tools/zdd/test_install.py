@@ -42,7 +42,9 @@ def expect(game, shelf):
         assert game is None and shelf is None
         return
     with open(I.CAMERA) as profile:
-        mm, size, stamp = map(int, profile.read().split())
+        values = list(map(int, profile.read().split()))
+    mm, size, stamp = values[:3]
+    assert values[3:] == ([0] if game else []), values  # then Lucia's height: these are all in Jason's place
     assert mm == (8350 if game == "A" else 1830 if game else 0)
     if game:
         length, ns = I.mark(I.at(I.RPF, I.PACKS))

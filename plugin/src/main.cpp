@@ -33,6 +33,7 @@
 #include "phone.h"
 #include "lead.h"
 #include "places.h"
+#include "saves.h"
 #include "util.h"
 #include "welcome.h"
 
@@ -1709,6 +1710,7 @@ void scriptMain() {
         buildCardTick();
         lead::tick(swap::isChanged());
         places::tick(!g_stack.empty());
+        saves::tick();  // the game's saves wait while you are another character
         {   // how the Jason / Lucia build is going (places.py's status line), as a notification when it changes
             static ULONGLONG lastRead = 0;
             static std::string lastStatus;

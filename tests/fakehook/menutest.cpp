@@ -53,6 +53,136 @@ int seePreview(const wchar_t* asi) {
     printf(bad ? "BAD\n" : "all good\n");
     return bad ? 1 : 0;
 }
+void waitMs(int ms) { for (const ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end; Sleep(15)) fake::frames(1); }
+// Optimus, from the search: it opens his page, where Play as is first (the menu closes on a pick by now).
+void becomeOptimus() {
+    keys({VK_F3, 'O', 'P', 'T', 'I', 'M', 'U', 'S'});
+    fake::frames(30);
+    keys({VK_RETURN});
+    fake::frames(10);
+    keys({VK_RETURN});
+    fake::frames(20);
+    if (fake::shows("Play as Optimus Prime") || fake::shows("Back to my own character")) keys({VK_F3});  // still open: closed
+    fake::frames(5);
+}
+// The character switch from a custom character (GitHub issue 6), and the game's saves while you are one.
+void switchAndSaves() {
+    constexpr uint32_t wheelControl = 0x972F8D1E, switchControl = 0x970EED9E;  // INPUT_CHARACTER_WHEEL, INPUT_SWITCH_CHARACTER
+    constexpr uint64_t lucia = 0x6B13B6B43F959856ull;
+    fake::said("");
+    fake::autosaving(true);
+    becomeOptimus();
+    check(fake::now().model == jason && fake::said("The game is saving: try again in a moment"), "while the game is saving there is no swap");
+    fake::autosaving(false);
+    becomeOptimus();
+    check(fake::now().model == optimus && fake::said("You are now Optimus Prime"), "Optimus again, from the search");
+    fake::disabled(0);
+    fake::frames(10);
+    const int wheelOff = fake::disabled(wheelControl);
+    fake::frames(10);
+    check(wheelOff >= 10 && fake::disabled(switchControl) >= 10, "the character wheel's controls are off while you are another character");
+    fake::wheel(true, false);
+    fake::frames(3);
+    fake::wheel(false, false);
+    fake::frames(10);
+    check(fake::now().model == optimus, "a tap of the wheel changes nothing");
+    fake::wheel(true, false);
+    waitMs(400);
+    check(fake::now().model == jason && fake::said("You are your own character again"), "holding it (the game's wheel control): back to your own character first");
+    fake::disabled(0);
+    fake::frames(10);
+    check(fake::disabled(wheelControl) == 0, "and the wheel is the game's again, to switch from there");
+    fake::wheel(false, false);
+    fake::frames(5);
+
+    becomeOptimus();
+    check(fake::now().model == optimus, "Optimus again");
+    fake::padBlocks();
+    fake::wheel(false, true);
+    fake::frames(3);
+    check(fake::padBlocks() >= 3 && fake::now().model == optimus, "the pad's wheel button: the d-pad is kept from the game meanwhile");
+    waitMs(400);
+    check(fake::now().model == jason, "holding it brings you back too");
+    fake::wheel(false, false);
+    fake::frames(5);
+    fake::padBlocks();
+    fake::frames(5);
+    check(fake::padBlocks() == 0, "then the d-pad is the game's again");
+
+    becomeOptimus();
+    fake::said("");
+    fake::vehicle(true);
+    fake::wheel(true, false);
+    waitMs(400);
+    check(fake::now().model == optimus && fake::said("To switch characters, get out of the vehicle first"), "in a vehicle: no going back, and it says why");
+    waitMs(300);
+    check(!fake::said("To switch characters, get out of the vehicle first"), "once, not every frame");
+    fake::vehicle(false);
+    waitMs(300);
+    check(fake::now().model == optimus, "not again in the same hold");
+    fake::wheel(false, false);
+    fake::frames(5);
+    fake::wheel(true, false);
+    waitMs(400);
+    check(fake::now().model == jason, "out of it, holding the wheel again brings you back");
+    fake::wheel(false, false);
+    fake::frames(5);
+
+    becomeOptimus();
+    fake::switchUnderWay(true);
+    fake::frames(5);
+    check(fake::now().model == jason, "a switch the game starts itself: back to your own character first");
+    fake::switchUnderWay(false);
+    fake::frames(5);
+
+    const int before = fake::saves();
+    becomeOptimus();
+    fake::frames(3);
+    check(fake::holding(), "the game's saves wait while you are another character");
+    fake::said("");
+    fake::wantSave();
+    fake::frames(3);
+    check(fake::now().model == jason && fake::said("The game is saving: you are your own character again"), "a save waits: you go back to your own character for it");
+    fake::frames(3);
+    check(fake::saves() == before + 1 && !fake::holding(), "and it is made, as you");
+    becomeOptimus();
+    fake::vehicle(true);
+    fake::said("");
+    fake::wantSave();
+    fake::frames(5);
+    check(fake::now().model == optimus && fake::said("The game wants to save: get out of the vehicle and it saves, as your own character") &&
+          fake::saves() == before + 1, "in a vehicle the save waits");
+    fake::vehicle(false);
+    fake::frames(5);
+    check(fake::now().model == jason && fake::saves() == before + 2, "and is made once you are out");
+
+    becomeOptimus();
+    check(fake::now().model == optimus && !fake::standsFree(jason), "your own Jason waits hidden while you are Optimus");
+    fake::gameMoves(lucia);
+    waitMs(2600);
+    check(fake::standsFree(jason), "the game put you in Lucia itself: your own Jason is shown and free to move again");
+
+    // The game takes your own character in hand: it hides her far away, as it keeps the lead who is off duty.
+    becomeOptimus();
+    check(fake::now().model == optimus, "Optimus once more, from Lucia");
+    fake::vehicle(true);
+    fake::wantSave();
+    fake::frames(3);
+    const int made = fake::saves();
+    check(fake::holding() && fake::now().model == optimus, "a save waits while you drive");
+    fake::gameMoves(jason);
+    fake::hideAway(lucia);
+    fake::frames(3);
+    check(fake::saves() == made && !fake::holding(), "the game moved you while its autosave waited: that one is dropped, nothing is held");
+    fake::vehicle(false);
+    waitMs(2600);
+    bool visible = true, frozen = false;
+    Vector3 at{};
+    check(fake::parked(lucia, &visible, &frozen, &at) && !visible && frozen && at.z > 2000,
+          "the game hid your own Lucia far away: she is left to the game, not dropped from the sky");
+    becomeOptimus();
+    check(fake::now().model == optimus, "and you can be someone else again from there");
+}
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -234,6 +364,7 @@ int wmain(int argc, wchar_t** argv) {
     check(!fake::shows("Search characters") && !fake::shows("Type a name") && !fake::shows("lusia"), "and the menu closed by itself");
     keys({VK_F3, VK_HOME, VK_DOWN, VK_RETURN});  // the main page: Back to my own character
     check(fake::now().model == jason && !fake::shows("Search characters"), "Back to my own character closes it too");
+    switchAndSaves();
     for (const wchar_t* f : {L"VicePeds.ini", L"VicePeds.camera", L"rpf\\packs.rpf", L"Custom Characters\\loader\\list.txt",
                              L"Custom Characters\\loader\\CustomCharacters.exe"}) DeleteFileW((mods + f).c_str());
     int pictures = 0;

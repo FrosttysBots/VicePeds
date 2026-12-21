@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cwchar>
 
+#include "saves.h"
 #include "util.h"
 
 namespace swap {
@@ -20,6 +21,9 @@ constexpr const wchar_t* kViceMenuVar = L"VICEMENU_CHANGED_MODEL";    // ViceMen
 Ped g_ownPed;    // the player's own character, parked while they are another model; none while they are themselves
 Ped g_modelPed;  // the ped made for the model they are now: the only ped this plugin ever deletes
 uint64_t g_ownKey, g_modelKey;  // their models: a handle reused for another entity after a save load won't match
+ULONGLONG g_awaySince = 0;      // when the game was first seen to have the player in another ped (tidy)
+Vector3 g_parkedAt{};           // where the own character was parked, so tidy can tell whether the game moved it since
+bool g_parkedKnown = false;     // (not after a plugin reload until tidy sees the model again)
 
 bool same(Entity a, Entity b) { return a.a == b.a && a.b == b.b; }
 Ped me() { return PLAYER::PLAYER_PED_ID(); }
@@ -32,6 +36,7 @@ bool still(Ped p, uint64_t key) { return p.valid() && ENTITY::DOES_ENTITY_EXIST(
 void clearState() {
     g_ownPed = g_modelPed = Ped{};
     g_ownKey = g_modelKey = 0;
+    g_parkedKnown = false;
 }
 
 // Kept in the process environment, which outlives a plugin reload: the reloaded plugin reads it back so
@@ -72,12 +77,32 @@ void deletePed(Ped p) {
 }
 
 // The game gave the player another ped since the change (a save load, a mission): nothing to undo, so the own
-// ped is unparked (when it is still the same character) and forgotten.
+// character and the model's ped are let go and forgotten. The own character is unparked when it is still where it was
+// parked, or when the game has shown it again. When the game has moved it and keeps it hidden, the game has taken it
+// in hand (it keeps the lead who is off duty hidden far away, at (4000, 4000, 2500), docs/research/player-model.md in
+// ViceHook): unfreezing it there would drop it from the sky, so only what the game may not undo is put back (solid,
+// can be hurt), and the game shows and frees it when it brings it back. The model's ped is the game's to clear away.
 bool forgetIfReplaced() {
     if (!g_ownPed.valid() || same(me(), g_modelPed)) return false;
-    if (still(g_ownPed, g_ownKey)) park(g_ownPed, false);
+    const Ped own = g_ownPed;
+    Ped model = g_modelPed;
+    const bool ownThere = still(own, g_ownKey), known = g_parkedKnown;
+    const Vector3 parked = g_parkedAt;
     clearState();
     remember();
+    if (ownThere) {
+        const Vector3 at = ENTITY::GET_ENTITY_COORDS(own, FALSE);
+        const float dx = at.x - parked.x, dy = at.y - parked.y, dz = at.z - parked.z;
+        const bool moved = !known || dx * dx + dy * dy + dz * dz > 25.f;  // over 5 m from where it was parked
+        if (!moved || ENTITY::IS_ENTITY_VISIBLE(own)) {
+            park(own, false);
+        } else {
+            ENTITY::SET_ENTITY_COLLISION(own, TRUE, TRUE, FALSE);
+            ENTITY::SET_ENTITY_INVINCIBLE(own, FALSE);
+            logLine("VicePeds: the game moved your own character and keeps it hidden: it is the game's to show again");
+        }
+    }
+    if (model.valid() && ENTITY::DOES_ENTITY_EXIST(model)) ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&model));
     return true;
 }
 
@@ -132,8 +157,35 @@ uint64_t currentModelKey() { return modelOf(me()); }
 
 bool isChanged() { return g_ownPed.valid() && same(me(), g_modelPed); }
 
+bool hasOwn() { return g_ownPed.valid(); }
+
+bool inVehicle() { return myVehicle().valid(); }
+
+void tidy() {
+    if (!g_ownPed.valid()) return;
+    const Ped now = me();
+    if (same(now, g_modelPed)) {  // still the model: where the own character is parked, once (after a reload too)
+        if (!g_parkedKnown && still(g_ownPed, g_ownKey)) g_parkedAt = ENTITY::GET_ENTITY_COORDS(g_ownPed, FALSE), g_parkedKnown = true;
+        g_awaySince = 0;
+        return;
+    }
+    if (!now.valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !CAM::IS_SCREEN_FADED_IN()) {
+        g_awaySince = 0;
+        return;
+    }
+    const ULONGLONG at = GetTickCount64();
+    if (!g_awaySince) g_awaySince = at;
+    if (at - g_awaySince < 2000) return;  // settled for 2 s
+    g_awaySince = 0;
+    if (forgetIfReplaced()) logLine("VicePeds: the game put you in another character (a mission's switch, a load): VicePeds let go of the one it parked");
+}
+
 bool changeTo(uint64_t modelKey, const char* name) {
     if (refuse()) return false;
+    // From now on the game's saves wait: one made as the model would have no lead in it (saves.h).
+    saves::holdNow();
+    // The game's saves read the player some frames after they are queued: one queued or running now would take the model.
+    if (saves::busy()) return notifyf("The game is saving: try again in a moment"), false;
     forgetIfReplaced();
     if (modelKey == currentModelKey()) return notifyf("You are already %s", name), false;
     // Picking the own character's model goes back to the own character instead of making a copy of it.
@@ -145,11 +197,20 @@ bool changeTo(uint64_t modelKey, const char* name) {
     float heading = ENTITY::GET_ENTITY_HEADING(cur);
     markParking(cur);
     park(cur, true);  // out of the new ped's way
+    if (!g_ownPed.valid()) g_parkedAt = at, g_parkedKnown = true;  // the own character is parked here (tidy)
     Ped e{};
     if (!spawnPed(modelKey, at, heading, &e)) {
         park(cur, false);
         markParking(Ped{});
         return notifyf("The game refused %s (ViceHook.log says why)", name), false;
+    }
+    // Again: a save a game script queued on another thread as the hold went on shows by now (spawnPed waits frames).
+    if (saves::busy()) {
+        deletePed(e);
+        park(cur, false);
+        if (!g_ownPed.valid()) g_parkedKnown = false;
+        markParking(Ped{});
+        return notifyf("The game is saving: try again in a moment"), false;
     }
     // ViceHook 0.9.0's spawnPed leaves the new ped hidden: it exists but isn't drawn (IS_ENTITY_VISIBLE is false).
     // Shown here until ViceHook ships the fix (github.com/0x000NULL/vicehook/pull/28). Harmless once it does.
