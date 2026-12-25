@@ -1,3 +1,23 @@
+## I am passing the Torch onto anyone willing to Fork this Repo and keep updating it
+
+I'm a shift worker, 12 hours a day, 5 days a week, and I'm not able to balance work, life and figuring out how to fix
+these bugs. These are the known ones from the [issues page](https://github.com/FrosttysBots/VicePeds/issues):
+
+| Issue | Known bug | Where it stands |
+| --- | --- | --- |
+| [#4](https://github.com/FrosttysBots/VicePeds/issues/4) | The eyebrows still show through custom characters in Jason's or Lucia's place | Open, workaround in the issue |
+| [#4](https://github.com/FrosttysBots/VicePeds/issues/4) | Custom characters turn back into the normal Jason or Lucia when they sleep, shower or wear sportswear | Open |
+| [#5](https://github.com/FrosttysBots/VicePeds/issues/5) | With OStimGTA, your custom character turns back into Jason or Lucia after an animation | Open. Workaround: use **Put in front of me** |
+| [#6](https://github.com/FrosttysBots/VicePeds/issues/6) | The game crashes when you switch characters as a custom character | Fixed in 1.0.6, not confirmed by the reporter yet |
+| [#7](https://github.com/FrosttysBots/VicePeds/issues/7) | The importer stops at "Combining the textures" with `KeyError: 'source'` | Open |
+| [#8](https://github.com/FrosttysBots/VicePeds/issues/8) | Autosaves turn you back into your own character | Open. Done on purpose for now, to protect your saves |
+| [#9](https://github.com/FrosttysBots/VicePeds/issues/9) | Microsoft Defender removes the 1.0.6 mod download as `Trojan:Script/Wacatac.H!ml` | Open, not looked into yet |
+| [#10](https://github.com/FrosttysBots/VicePeds/issues/10) | The menu says "The character loader isn't installed" | Open |
+| [#11](https://github.com/FrosttysBots/VicePeds/issues/11) | The game refuses custom characters, and some of its own too | Open |
+| [#12](https://github.com/FrosttysBots/VicePeds/issues/12) | Characters look low-poly and their textures low-res in the game | Open |
+
+---
+
 <p align="center"><img src="docs/images/logo.png" width="150" alt="VicePeds logo"></p>
 <h1 align="center">VicePeds</h1>
 <p align="center">Play GTA VI as anyone, including characters you bring yourself.</p>
