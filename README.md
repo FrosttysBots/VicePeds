@@ -1,7 +1,9 @@
-## I am passing the Torch onto anyone willing to Fork this Repo and keep updating it
+## VicePeds continues at [VicePeds-Continued](https://github.com/Everest3111/VicePeds-Continued)
 
-I'm a shift worker, 12 hours a day, 5 days a week, and I'm not able to balance work, life and figuring out how to fix
-these bugs. These are the known ones from the [issues page](https://github.com/FrosttysBots/VicePeds/issues):
+[Everest3111](https://github.com/Everest3111) is carrying VicePeds on in a fork, with fixes for the known bugs. Please go there for updates.
+It doesn't have a download yet, only source code. Until it does, you can still use [version 1.0.6](https://github.com/FrosttysBots/VicePeds/releases/latest) from here.
+
+Known bugs in 1.0.6:
 
 | Issue | Known bug | Where it stands |
 | --- | --- | --- |
